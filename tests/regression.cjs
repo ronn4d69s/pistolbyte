@@ -148,3 +148,34 @@ test('offline eligibility requires a previously verified, unexpired session', as
   clock+=150000;
   assert.equal(window.pbCanEdit(),false);
 });
+
+test('normal exchange follows four actual app handlers before it enters the queue', async () => {
+  function element(tagName){
+    return {tagName, children:[], textContent:'', value:'', append(child){this.children.push(child);},
+      replaceChildren(){this.children=[];}, setAttribute(){}, scrollIntoView(){},
+      querySelectorAll(){return[];}, getBoundingClientRect(){return {top:0,bottom:1};}};
+  }
+  const nodes=new Map(), document={
+    getElementById(id){if(!nodes.has(id))nodes.set(id,element(id));return nodes.get(id);},
+    createElement:element,addEventListener(){},hidden:false,
+  };
+  const window={pbCanEdit:()=>true,addEventListener(){}};
+  const environment=vm.createContext({window,document,navigator:{onLine:true},Event,Date,
+    setTimeout,clearTimeout,setInterval(){},requestAnimationFrame(){},crypto:{randomUUID:()=> 'new-event'}});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','history-queries.js'),'utf8'),environment);
+  vm.runInContext(source,environment);
+  const run=code=>vm.runInContext(code,environment);
+  run('open=async()=>({});trimCache=async()=>{};load=async()=>({...seed(),ready:true,operator:"Dummy",revisions:{R1PR1:0}});positionOnStartup=()=>{};sync=async()=>{};startRealtime=()=>{};mutate=async update=>{update(state);return true;};');
+  await run('init()');
+  const walk=node=>[node,...node.children.flatMap(walk)];
+  const find=(id,text)=>walk(document.getElementById(id)).find(node=>node.tagName==='button'&&node.textContent===text);
+  const robot=find('layout','R1');
+  assert.ok(robot);
+  robot.onclick();
+  find('numbers','20').onclick();
+  find('reasons','Stopp').onclick();
+  await document.getElementById('save').onclick();
+  assert.equal(run('state.queue.length'),1);
+  assert.equal(run('state.queue[0].after_pistol'),'20');
+  assert.equal(run('state.queue[0].robot_id'),'R1PR1');
+});
