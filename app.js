@@ -1,7 +1,8 @@
 "use strict";
 const $=id=>document.getElementById(id), ids=Array.from({length:30},(_,i)=>String(i+1)).concat("Ny"), boxes=["PR1","PR2","TC1","TC2"], robots=boxes.flatMap(b=>[1,2,3,4].map(n=>"R"+n+b));
 let db,state, syncing=false,robot="",mode="byte",chosen="",cause="",busy=false;
-let serverConfirmed=false;
+let serverConfirmed=false, confirmingPending=false;
+const confirmedPending=new Set();
 const PAGE=10;let extraLogs=[],pendingRobots=new Set(),historyMore=true,historyLoading=false,historyEpoch=0,lastEditing=null;
 const seed=()=>({mounted:Object.fromEntries(robots.map((r,i)=>[r,ids[i]])),logs:[],operator:"",queue:[],revisions:{},ready:false});
 function open(){return new Promise((resolve,reject)=>{const q=indexedDB.open("pistolbyte-shared-demo",1);q.onupgradeneeded=()=>q.result.createObjectStore("data");q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}
@@ -63,10 +64,50 @@ function render(){showSendStatus();const editable=!!window.pbCanEdit?.();for(con
 function record(type,fields){return {id:crypto.randomUUID(),type,time:new Date().toISOString(),operator:state.operator||"Demo",...fields};}
 function eventLog(e){return {id:e.id,robot:e.robot_id,type:e.kind==="BYTE"?"byte":"korrigering",before:e.before_pistol,after:e.after_pistol,time:e.occurred_at,operator:e.operator_name||"",cause:e.reason,status:e.status==="pending"?"pending":e.kind==="KORRIGERING"?"confirmed":e.transferred_at?"transferred":"untransferred"};}
 function eventQuery(editing){return "pb_events?select=id,robot_id,kind,occurred_at,before_pistol,after_pistol,reason,status,transferred_at"+(editing?",operator_name":"")+"&order=occurred_at.desc,id.desc";}
-function historyRows(){return [...new Map([...extraLogs,...state.logs].map(l=>[l.id,l])).values()].sort((a,b)=>b.time.localeCompare(a.time)||b.id.localeCompare(a.id));}
+function historyRows(){return [...new Map([...extraLogs,...state.logs].map(l=>[l.id,l])).values()].map(log=>confirmedPending.has(log.id)&&log.status==="pending"
+  ? {...log,status:"untransferred"} : log
+).sort((a,b)=>b.time.localeCompare(a.time)||b.id.localeCompare(a.id));}
 async function moreHistory(){if(historyLoading||!historyMore||!state.ready)return;historyLoading=true;const epoch=historyEpoch,editing=!!window.pbCanEdit?.();renderHistory();try{const last=historyRows().at(-1);if(!last)return;const t=encodeURIComponent(last.time),id=encodeURIComponent(last.id);const rows=await window.pbApi(eventQuery(editing)+"&limit="+PAGE+"&or=(occurred_at.lt."+t+",and(occurred_at.eq."+t+",id.lt."+id+"))");if(epoch!==historyEpoch||editing!==!!window.pbCanEdit?.())return;extraLogs.push(...rows.map(eventLog));historyMore=rows.length===PAGE;$("historyStatus").textContent="";}catch(e){if(epoch===historyEpoch)$("historyStatus").textContent=e.message;}finally{historyLoading=false;renderHistory();}}
 async function trimCache(){await new Promise((resolve,reject)=>{const tx=db.transaction("data","readwrite"),store=tx.objectStore("data"),q=store.get("state");q.onsuccess=()=>{if(q.result){const s=q.result;s.logs=s.logs.slice(-PAGE);store.put(s,"state");}};tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);tx.onerror=()=>reject(tx.error);});}
-function renderHistory(){const h=$("history");h.replaceChildren();const f=$("filter").value;$("moreHistory").hidden=!historyMore||!state.ready;$("moreHistory").disabled=historyLoading;for(const l of historyRows()){if(f!=="all"&&l.status!==f)continue;const d=el("div","",h);d.className="record";el("strong",l.robot+" · "+l.type+" · "+l.before+" → "+l.after,d);el("p",new Date(l.time).toLocaleString("sv-SE")+" · "+l.operator+" · "+(l.cause||"")+" · "+(l.status||""),d);if(false&&l.status==="pending")btn(d,"Bekräfta efter korrigering",()=>mutate(s=>{const x=s.logs.find(a=>a.id===l.id);if(x.status!=="pending"||s.mounted[x.robot]!==x.before||owner(s,x.after,x.robot)||owner(s,x.before,x.robot))throw Error("Korrigering krävs fortfarande");s.mounted[x.robot]=x.after;x.status="untransferred";x.resolvedAt=new Date().toISOString();x.resolvedBy=state.operator||"Demo";}));if(false&&["untransferred","transferred"].includes(l.status))btn(d,l.status==="transferred"?"Ångra överföring":"Markera överförd",()=>mutate(s=>{const x=s.logs.find(a=>a.id===l.id);x.status=x.status==="transferred"?"untransferred":"transferred";}));}}
+async function confirmPendingByte(log){
+  if(confirmingPending||!window.pbCanEdit?.()||!navigator.onLine||!state.operator)return;
+  const revision=state.revisions[log.robot];
+  if(!Number.isSafeInteger(revision))return;
+  const epoch=historyEpoch;
+  confirmingPending=true;
+  renderHistory();
+  try{
+    const result=await window.pbApi("rpc/pb_confirm_pending_byte",{
+      method:"POST",
+      body:JSON.stringify({event_id:log.id,expected_robot_revision:revision,resolver_name:state.operator})
+    });
+    if(epoch!==historyEpoch||!window.pbCanEdit?.())return;
+    if(result==="confirmed"){
+      confirmedPending.add(log.id);
+      $("historyStatus").textContent="Bytet har bekräftats i gemensam databas.";
+    }else if(result==="stale_state"){
+      $("historyStatus").textContent="Robotens uppgifter har ändrats. Kontrollera dem innan du försöker igen.";
+    }else if(result==="conflict"){
+      $("historyStatus").textContent="Bytet väntar fortfarande. Kontrollera monterade pistolnummer och korrigera vid behov.";
+    }else if(result==="not_pending"){
+      $("historyStatus").textContent="Bytet väntar inte längre på bekräftelse.";
+    }else{
+      throw Error("Okänt svar från databasen");
+    }
+  }catch(error){
+    if(epoch===historyEpoch)$("historyStatus").textContent="Kunde inte bekräfta bytet · "+error.message;
+  }finally{
+    confirmingPending=false;
+    renderHistory();
+    requestSync();
+  }
+}
+
+function renderHistory(){const h=$("history");h.replaceChildren();const f=$("filter").value;$("moreHistory").hidden=!historyMore||!state.ready;$("moreHistory").disabled=historyLoading;for(const l of historyRows()){if(f!=="all"&&l.status!==f)continue;const d=el("div","",h);d.className="record";el("strong",l.robot+" · "+l.type+" · "+l.before+" → "+l.after,d);el("p",new Date(l.time).toLocaleString("sv-SE")+" · "+l.operator+" · "+(l.cause||"")+" · "+(l.status||""),d);if(l.type==="byte"&&l.status==="pending"&&window.pbCanEdit?.()){
+  const confirm=btn(d,"Bekräfta byte",()=>confirmPendingByte(l));
+  confirm.disabled=confirmingPending||!navigator.onLine||!state.operator||
+    !Number.isSafeInteger(state.revisions[l.robot]);
+}if(false&&["untransferred","transferred"].includes(l.status))btn(d,l.status==="transferred"?"Ångra överföring":"Markera överförd",()=>mutate(s=>{const x=s.logs.find(a=>a.id===l.id);x.status=x.status==="transferred"?"untransferred":"transferred";}));}}
 async function init(){db=await open();await trimCache();state=await load();lastEditing=!!window.pbCanEdit?.();$("moreHistory").onclick=moreHistory;if(!window.pbCanEdit?.()){state={...state,mounted:Object.fromEntries(robots.map(r=>[r,null])),logs:[],ready:false};}$("operator").value=state.operator||"";function showOperator(){const name=state.operator||"";$("operator").value=name;$("operatorDisplay").textContent=name||"Ej registrerad";$("operatorEdit").hidden=!!name;}$("changeOperator").onclick=()=>{$("operatorEdit").hidden=false;$("operator").focus();};$("saveOperator").onclick=async()=>{const name=$("operator").value.trim();if(!name)return;if(await mutate(s=>{s.operator=name;},"Testnamnet sparades på den här enheten")){showOperator();render();}};showOperator();el("option","", $("removed"));for(const id of ids)el("option",id,$("removed"));$("removed").onchange=()=>{chosen="";render();};$("filter").onchange=render;for(const [id,m] of [["normal","byte"],["correct","correct"]])$(id).onclick=()=>{mode=m;robot="";chosen="";render();};$("save").onclick=async()=>{if(!window.pbCanEdit?.()||!state.ready||state.queue.length||syncing)return;const r=robot,a=$("removed").value,b=chosen,c=cause,m=mode;if(!r||!b||!state.operator)return;const event={id:crypto.randomUUID(),robot_id:r,kind:m==="correct"?"KORRIGERING":"BYTE",operator_name:state.operator,occurred_at:new Date().toISOString(),before_pistol:m==="correct"?state.mounted[r]:a,after_pistol:b==="?"?null:b,reason:m==="correct"?null:c,expected_revision:state.revisions[r]};if(!await mutate(s=>{s.queue.push(event);}))return;if(robot===r&&chosen===b&&cause===c&&mode===m&&$("removed").value===a){robot="";chosen="";cause="";render();}await sync();};$("export").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({...state,logs:historyRows()},null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="pistolbyte-demo.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};render();positionOnStartup();sync();startRealtime();if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{$("offlineStatus").textContent="Offlinefunktionen kunde inte startas.";});}
 
 let rt=null,rtRetry=null,rtBeat=null,rtTimeout=null,rtDelay=1000,rtRef=0,rtPending=null;
@@ -83,5 +124,5 @@ function requestSync(){if(document.hidden)return;if(syncing||busy){syncAgain=tru
 
 async function pendingStatus(){const found=new Set();for(let offset=0;;offset+=100){const rows=await window.pbApi("pb_events?select=robot_id&kind=eq.BYTE&status=eq.pending&order=id.asc&limit=100&offset="+offset);for(const row of rows)found.add(row.robot_id);if(rows.length<100||found.size===robots.length)break;}return robots.map(r=>[r,found.has(r)]);}
 async function sync(){if(!state||syncing||busy||!window.pbApi)return;if(!navigator.onLine){$("status").textContent=offlineStatus;return;}syncing=true;try{$("status").textContent="Synkroniserar…";const editing=!!window.pbCanEdit?.();for(const event of editing?[...state.queue]:[]){const isSaved=rows=>Array.isArray(rows)&&rows.length===1&&rows[0]?.id===event.id;const existing=await window.pbApi("pb_events?id=eq."+encodeURIComponent(event.id)+"&select=id");if(!isSaved(existing)){if(!Array.isArray(existing)||existing.length)throw Error("Kunde inte bekräfta serverlagring");const saved=await window.pbApi("pb_events",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(event)});if(!isSaved(saved))throw Error("Kunde inte bekräfta serverlagring");}if(!await mutate(s=>{s.queue=s.queue.filter(e=>e.id!==event.id);},"")){$("status").textContent="Kunde inte uppdatera den lokala sändningskön. Tryck på Uppdatera för att försöka igen.";return;}serverConfirmed=true;showSendStatus();}const epoch=historyEpoch;const [rs,es,ps]=await Promise.all([window.pbApi("pb_robots?select=id,pistol,revision"),window.pbApi(eventQuery(editing)+"&limit="+PAGE),pendingStatus()]);if(epoch!==historyEpoch||editing!==!!window.pbCanEdit?.()){syncAgain=true;return;}pendingRobots=new Set(ps.filter(p=>p[1]).map(p=>p[0]));if(extraLogs.length)extraLogs=[...new Map([...extraLogs,...state.logs].map(l=>[l.id,l])).values()];else historyMore=es.length===PAGE;if(rs.length!==16)throw Error("Åtkomst eller robotdata saknas");const apply=s=>{s.mounted=Object.fromEntries(rs.map(r=>[r.id,r.pistol]));s.revisions=Object.fromEntries(rs.map(r=>[r.id,r.revision]));s.logs=es.map(eventLog).reverse();s.ready=true;};if(editing&&window.pbCanEdit?.()){if(!await mutate(apply,"")){$("status").textContent="Kunde inte uppdatera lokala data. Tryck på Uppdatera för att försöka igen.";return;}}else{apply(state);render();}$("status").textContent=navigator.onLine?"Synkroniserad":offlineStatus;$("lastSync").textContent="Senast: "+new Date().toLocaleTimeString("sv-SE");}catch(e){$("status").textContent=navigator.onLine?"Kunde inte synkronisera · "+e.message+". Tryck på Uppdatera för att försöka igen.":offlineStatus;}finally{syncing=false;if(syncAgain){syncAgain=false;setTimeout(requestSync,0);}}}
-window.addEventListener("pb-auth-change",()=>{if(state){const editing=!!window.pbCanEdit?.();if(lastEditing!==editing){lastEditing=editing;historyEpoch++;extraLogs=[];pendingRobots.clear();historyMore=true;}if(!editing){state.logs=[];state.mounted=Object.fromEntries(robots.map(r=>[r,null]));state.ready=false;}render();positionOnStartup();requestSync();}});window.addEventListener("online",()=>{requestSync();startRealtime();});window.addEventListener("offline",()=>{stopRealtime();$("status").textContent=offlineStatus;});document.addEventListener("visibilitychange",()=>{if(document.hidden)stopRealtime();else{requestSync();startRealtime();}});$("refresh").onclick=async()=>{if(!window.pbCanEdit?.())await window.pbRefreshSession?.();requestSync();};setInterval(()=>{if(!document.hidden){requestSync();startRealtime();}},900000);
+window.addEventListener("pb-auth-change",()=>{if(state){const editing=!!window.pbCanEdit?.();if(lastEditing!==editing){lastEditing=editing;historyEpoch++;extraLogs=[];pendingRobots.clear();confirmedPending.clear();historyMore=true;}if(!editing){state.logs=[];state.mounted=Object.fromEntries(robots.map(r=>[r,null]));state.ready=false;}render();positionOnStartup();requestSync();}});window.addEventListener("online",()=>{if(state)renderHistory();requestSync();startRealtime();});window.addEventListener("offline",()=>{stopRealtime();if(state)renderHistory();$("status").textContent=offlineStatus;});document.addEventListener("visibilitychange",()=>{if(document.hidden)stopRealtime();else{requestSync();startRealtime();}});$("refresh").onclick=async()=>{if(!window.pbCanEdit?.())await window.pbRefreshSession?.();requestSync();};setInterval(()=>{if(!document.hidden){requestSync();startRealtime();}},900000);
 init().catch(e=>{$("status").textContent="Databasfel: "+e.message;});
