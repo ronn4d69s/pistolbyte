@@ -3,6 +3,8 @@ const $=id=>document.getElementById(id), ids=Array.from({length:30},(_,i)=>Strin
 let db,state, syncing=false,robot="",mode="byte",chosen="",cause="",busy=false;
 let serverConfirmed=false, confirmingPending=false;
 const confirmedPending=new Set();
+let correctionFromPending=false, transferInProgress=false, searchEpoch=0, searchMore=false, searchBusy=false;
+let filteredRows=[];
 const PAGE=10;let extraLogs=[],pendingRobots=new Set(),historyMore=true,historyLoading=false,historyEpoch=0,lastEditing=null;
 const seed=()=>({mounted:Object.fromEntries(robots.map((r,i)=>[r,ids[i]])),logs:[],operator:"",queue:[],revisions:{},ready:false});
 function open(){return new Promise((resolve,reject)=>{const q=indexedDB.open("pistolbyte-shared-demo",1);q.onupgradeneeded=()=>q.result.createObjectStore("data");q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}
@@ -62,8 +64,91 @@ function showSendStatus(){
 const offlineStatus="Offline · när anslutningen återkommer, tryck på Uppdatera om synkroniseringen inte startar.";
 function render(){showSendStatus();const editable=!!window.pbCanEdit?.();for(const id of ["normal","correct","changeOperator","saveOperator","operator"])$(id).disabled=!editable;if(!editable)robot="";$("operatorEdit").hidden=!editable||!!state.operator;$("export").hidden=!editable;const layout=$("layout");layout.replaceChildren();el("strong","LINE 1",layout);el("span","↓",layout);el("strong","LINE 2",layout);boxes.forEach((b,i)=>{if(i%2)el("span","↓",layout).className="arrow";const box=el("div","",layout);box.className="booth";el("strong",b,box);const grid=el("div","",box);grid.className="robots";for(const side of [[2,4],[1,3]]){const col=el("div","",grid);for(const n of side){const r="R"+n+b;const button=btn(col,"R"+n,()=>choose(r),robot===r?"active":"");el("small","P: "+(state.mounted[r]||"?")+(pending(state,r)?" ⚠":""),button);}}});$("normal").className=mode==="byte"?"active":"";$("correct").className=mode==="correct"?"active":"";$("entry").hidden=!robot;if(robot){$("selected").textContent=robot;$("removedLabel").hidden=mode==="correct";$("newLabel").textContent=mode==="correct"?"Bekräftat pistolnummer":"Monterad pistol";$("reason").hidden=mode==="correct";const grid=$("numbers");grid.replaceChildren();for(const id of ids.concat(mode==="correct"?["?"]:[])){const other=owner(state,id,robot);const b=btn(grid,id+(other?" · "+other:""),()=>{chosen=id;render();if(mode==="byte")requestAnimationFrame(()=>{const a=$("reason").getBoundingClientRect(),b=$("save").getBoundingClientRect();window.scrollBy({top:(a.top+b.bottom)/2-window.innerHeight/2,behavior:"smooth"});});},chosen===id?"active":other?"conflict":"");b.disabled=mode==="byte"&&id===$("removed").value;}const reasons=$("reasons");reasons.replaceChildren();for(const c of ["Läck","Dropp","Nål","Stopp","Övrigt"])btn(reasons,c,()=>{cause=c;render();},cause===c?"active":"");$("warning").textContent=mode==="byte"&&($("removed").value!==state.mounted[robot]||owner(state,chosen,robot))?"Avvikelse – kontrollera och korrigera. Byte sparas som väntande.":mode==="correct"&&owner(state,chosen,robot)?"Numret finns på en annan robot. Kontrollera den först.":"";$("save").disabled=!state.operator||!chosen||(mode==="byte"&&(!cause||!$("removed").value||chosen===$("removed").value||pending(state,robot)));}renderHistory();if(!editable)for(const button of $("history").querySelectorAll("button"))button.disabled=true;}
 function record(type,fields){return {id:crypto.randomUUID(),type,time:new Date().toISOString(),operator:state.operator||"Demo",...fields};}
-function eventLog(e){return {id:e.id,robot:e.robot_id,type:e.kind==="BYTE"?"byte":"korrigering",before:e.before_pistol,after:e.after_pistol,time:e.occurred_at,operator:e.operator_name||"",cause:e.reason,status:e.status==="pending"?"pending":e.kind==="KORRIGERING"?"confirmed":e.transferred_at?"transferred":"untransferred"};}
+function eventLog(e){return {id:e.id,robot:e.robot_id,type:e.kind==="BYTE"?"byte":"korrigering",before:e.before_pistol,after:e.after_pistol,time:e.occurred_at,operator:e.operator_name||"",cause:e.reason,transferredAt:e.transferred_at??null,status:e.status==="pending"?"pending":e.kind==="KORRIGERING"?"confirmed":e.transferred_at?"transferred":"untransferred"};}
 function eventQuery(editing){return "pb_events?select=id,robot_id,kind,occurred_at,before_pistol,after_pistol,reason,status,transferred_at"+(editing?",operator_name":"")+"&order=occurred_at.desc,id.desc";}
+function startCorrectionFromPending(log){
+  if(!window.pbCanEdit?.()||!state.ready||state.queue.length)return;
+  correctionFromPending=true;
+  mode="correct";
+  choose(log.robot);
+  $("historyStatus").textContent="Kontrollera det fysiska pistolnumret. Bekräfta bytet separat efter korrigeringen.";
+}
+function serverFilter(filter){
+  switch(filter){
+    case "pending": return "&status=eq.pending";
+    case "untransferred": return "&kind=eq.BYTE&status=eq.confirmed&transferred_at=is.null";
+    case "transferred": return "&kind=eq.BYTE&status=eq.confirmed&transferred_at=not.is.null";
+    default: return "";
+  }
+}
+function beforeCursor(log){
+  const time=encodeURIComponent(log.time),id=encodeURIComponent(log.id);
+  return "&or=(occurred_at.lt."+time+",and(occurred_at.eq."+time+",id.lt."+id+"))";
+}
+async function searchHistory(append=false){
+  const filter=$("filter").value;
+  if(filter==="all"||(append&&(searchBusy||!searchMore)))return;
+  const epoch=++searchEpoch,editing=!!window.pbCanEdit?.();
+  const cursor=append?filteredRows.at(-1):null;
+  if(!append){filteredRows=[];searchMore=false;}
+  searchBusy=true;
+  renderHistory();
+  try{
+    const page=await window.pbApi(eventQuery(editing)+serverFilter(filter)+"&limit="+PAGE+(cursor?beforeCursor(cursor):""));
+    if(epoch!==searchEpoch||filter!==$("filter").value||editing!==!!window.pbCanEdit?.())return;
+    filteredRows=[...new Map([...filteredRows,...page.map(eventLog)].map(log=>[log.id,log])).values()];
+    searchMore=page.length===PAGE;
+    $("searchStatus").textContent=filteredRows.length?"":"Inga träffar";
+  }catch(error){
+    if(epoch===searchEpoch)$("searchStatus").textContent="Kunde inte söka i historiken · "+error.message;
+  }finally{
+    if(epoch===searchEpoch){searchBusy=false;renderHistory();}
+  }
+}
+async function refreshUntransferredCount(){
+  const epoch=historyEpoch;
+  if(!window.pbCanEdit?.()){$("untransferredCount").textContent="";return;}
+  try{
+    const count=await window.pbApi("rpc/pb_untransferred_count");
+    if(epoch!==historyEpoch||!window.pbCanEdit?.())return;
+    if(!Number.isSafeInteger(count)||count<0)throw Error("Ogiltigt antal");
+    $("untransferredCount").textContent="Ej överförda: "+count;
+  }catch{
+    if(epoch===historyEpoch&&window.pbCanEdit?.())$("untransferredCount").textContent="Antal ej överförda kunde inte hämtas.";
+  }
+}
+async function changeTransfer(log){
+  if(transferInProgress||!window.pbCanEdit?.()||!navigator.onLine||!state.operator)return;
+  const epoch=historyEpoch,transfer=log.status==="untransferred";
+  if(!transfer&&!log.transferredAt){$("historyStatus").textContent="Uppdatera historiken innan du försöker igen.";return;}
+  transferInProgress=true;
+  renderHistory();
+  try{
+    const result=await window.pbApi("rpc/pb_set_transferred",{
+      method:"POST",
+      body:JSON.stringify({event_id:log.id,transfer,expected_transferred_at:log.transferredAt??null,operator_name:state.operator})
+    });
+    if(epoch!==historyEpoch||!window.pbCanEdit?.())return;
+    if(result!==(transfer?"transferred":"untransferred")){
+      $("historyStatus").textContent="Historiken har ändrats. Uppdatera innan du försöker igen.";
+      return;
+    }
+    const rows=await window.pbApi(eventQuery(true)+"&id=eq."+encodeURIComponent(log.id));
+    if(epoch!==historyEpoch||!window.pbCanEdit?.())return;
+    if(rows.length!==1||rows[0].id!==log.id)throw Error("Posten kunde inte läsas tillbaka");
+    const next=eventLog(rows[0]);
+    state.logs=state.logs.map(item=>item.id===log.id?next:item);
+    extraLogs=extraLogs.map(item=>item.id===log.id?next:item);
+    filteredRows=filteredRows.filter(item=>item.id!==log.id);
+    $("historyStatus").textContent=transfer?"Markerat som överfört.":"Markeringen har tagits bort.";
+  }catch(error){
+    if(epoch===historyEpoch)$("historyStatus").textContent="Kunde inte bekräfta överföringsstatus · "+error.message;
+  }finally{
+    transferInProgress=false;
+    renderHistory();
+    requestSync();
+  }
+}
 function historyRows(){return [...new Map([...extraLogs,...state.logs].map(l=>[l.id,l])).values()].map(log=>confirmedPending.has(log.id)&&log.status==="pending"
   ? {...log,status:"untransferred"} : log
 ).sort((a,b)=>b.time.localeCompare(a.time)||b.id.localeCompare(a.id));}
@@ -84,6 +169,7 @@ async function confirmPendingByte(log){
     if(epoch!==historyEpoch||!window.pbCanEdit?.())return;
     if(result==="confirmed"){
       confirmedPending.add(log.id);
+      filteredRows=filteredRows.filter(item=>item.id!==log.id);
       $("historyStatus").textContent="Bytet har bekräftats i gemensam databas.";
     }else if(result==="stale_state"){
       $("historyStatus").textContent="Robotens uppgifter har ändrats. Kontrollera dem innan du försöker igen.";
@@ -103,12 +189,18 @@ async function confirmPendingByte(log){
   }
 }
 
-function renderHistory(){const h=$("history");h.replaceChildren();const f=$("filter").value;$("moreHistory").hidden=!historyMore||!state.ready;$("moreHistory").disabled=historyLoading;for(const l of historyRows()){if(f!=="all"&&l.status!==f)continue;const d=el("div","",h);d.className="record";el("strong",l.robot+" · "+l.type+" · "+l.before+" → "+l.after,d);el("p",new Date(l.time).toLocaleString("sv-SE")+" · "+l.operator+" · "+(l.cause||"")+" · "+(l.status||""),d);if(l.type==="byte"&&l.status==="pending"&&window.pbCanEdit?.()){
+function renderHistory(){const h=$("history");h.replaceChildren();const f=$("filter").value;const searched=f!=="all";$("moreHistory").hidden=!(searched?searchMore:historyMore)||!state.ready;$("moreHistory").disabled=searched?searchBusy:historyLoading;for(const l of searched?filteredRows:historyRows()){if(searched&&l.status!==f)continue;const d=el("div","",h);d.className="record";el("strong",l.robot+" · "+l.type+" · "+l.before+" → "+l.after,d);el("p",new Date(l.time).toLocaleString("sv-SE")+" · "+l.operator+" · "+(l.cause||"")+" · "+(l.status||""),d);if(l.type==="byte"&&l.status==="pending"&&window.pbCanEdit?.()){
+  const correct=btn(d,"Korrigera robot",()=>startCorrectionFromPending(l));
+  correct.disabled=state.queue.length>0;
   const confirm=btn(d,"Bekräfta byte",()=>confirmPendingByte(l));
   confirm.disabled=confirmingPending||!navigator.onLine||!state.operator||
     !Number.isSafeInteger(state.revisions[l.robot]);
-}if(false&&["untransferred","transferred"].includes(l.status))btn(d,l.status==="transferred"?"Ångra överföring":"Markera överförd",()=>mutate(s=>{const x=s.logs.find(a=>a.id===l.id);x.status=x.status==="transferred"?"untransferred":"transferred";}));}}
-async function init(){db=await open();await trimCache();state=await load();lastEditing=!!window.pbCanEdit?.();$("moreHistory").onclick=moreHistory;if(!window.pbCanEdit?.()){state={...state,mounted:Object.fromEntries(robots.map(r=>[r,null])),logs:[],ready:false};}$("operator").value=state.operator||"";function showOperator(){const name=state.operator||"";$("operator").value=name;$("operatorDisplay").textContent=name||"Ej registrerad";$("operatorEdit").hidden=!!name;}$("changeOperator").onclick=()=>{$("operatorEdit").hidden=false;$("operator").focus();};$("saveOperator").onclick=async()=>{const name=$("operator").value.trim();if(!name)return;if(await mutate(s=>{s.operator=name;},"Testnamnet sparades på den här enheten")){showOperator();render();}};showOperator();el("option","", $("removed"));for(const id of ids)el("option",id,$("removed"));$("removed").onchange=()=>{chosen="";render();};$("filter").onchange=render;for(const [id,m] of [["normal","byte"],["correct","correct"]])$(id).onclick=()=>{mode=m;robot="";chosen="";render();};$("save").onclick=async()=>{if(!window.pbCanEdit?.()||!state.ready||state.queue.length||syncing)return;const r=robot,a=$("removed").value,b=chosen,c=cause,m=mode;if(!r||!b||!state.operator)return;const event={id:crypto.randomUUID(),robot_id:r,kind:m==="correct"?"KORRIGERING":"BYTE",operator_name:state.operator,occurred_at:new Date().toISOString(),before_pistol:m==="correct"?state.mounted[r]:a,after_pistol:b==="?"?null:b,reason:m==="correct"?null:c,expected_revision:state.revisions[r]};if(!await mutate(s=>{s.queue.push(event);}))return;if(robot===r&&chosen===b&&cause===c&&mode===m&&$("removed").value===a){robot="";chosen="";cause="";render();}await sync();};$("export").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({...state,logs:historyRows()},null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="pistolbyte-demo.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};render();positionOnStartup();sync();startRealtime();if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{$("offlineStatus").textContent="Offlinefunktionen kunde inte startas.";});}
+}
+if(l.type==="byte"&&window.pbCanEdit?.()&&["untransferred","transferred"].includes(l.status)){
+  const transfer=btn(d,l.status==="transferred"?"Ångra överföring":"Markera överförd",()=>changeTransfer(l));
+  transfer.disabled=transferInProgress||!navigator.onLine||!state.operator;
+}}}
+async function init(){db=await open();await trimCache();state=await load();lastEditing=!!window.pbCanEdit?.();$("moreHistory").onclick=()=>($("filter").value==="all"?moreHistory():searchHistory(true));if(!window.pbCanEdit?.()){state={...state,mounted:Object.fromEntries(robots.map(r=>[r,null])),logs:[],ready:false};}$("operator").value=state.operator||"";function showOperator(){const name=state.operator||"";$("operator").value=name;$("operatorDisplay").textContent=name||"Ej registrerad";$("operatorEdit").hidden=!!name;}$("changeOperator").onclick=()=>{$("operatorEdit").hidden=false;$("operator").focus();};$("saveOperator").onclick=async()=>{const name=$("operator").value.trim();if(!name)return;if(await mutate(s=>{s.operator=name;},"Testnamnet sparades på den här enheten")){showOperator();render();}};showOperator();el("option","", $("removed"));for(const id of ids)el("option",id,$("removed"));$("removed").onchange=()=>{chosen="";render();};$("filter").onchange=()=>{searchEpoch++;searchBusy=false;$("searchStatus").textContent="";if($("filter").value==="all")renderHistory();else searchHistory();};$("returnToPending").onclick=()=>{correctionFromPending=false;$("returnToPending").hidden=true;$("filter").value="pending";searchHistory();$("history").scrollIntoView({behavior:"smooth"});};for(const [id,m] of [["normal","byte"],["correct","correct"]])$(id).onclick=()=>{mode=m;robot="";chosen="";render();};$("save").onclick=async()=>{if(!window.pbCanEdit?.()||!state.ready||state.queue.length||syncing)return;const r=robot,a=$("removed").value,b=chosen,c=cause,m=mode;if(!r||!b||!state.operator)return;const event={id:crypto.randomUUID(),robot_id:r,kind:m==="correct"?"KORRIGERING":"BYTE",operator_name:state.operator,occurred_at:new Date().toISOString(),before_pistol:m==="correct"?state.mounted[r]:a,after_pistol:b==="?"?null:b,reason:m==="correct"?null:c,expected_revision:state.revisions[r]};if(!await mutate(s=>{s.queue.push(event);}))return;if(m==="correct"&&correctionFromPending)$("returnToPending").hidden=false;if(robot===r&&chosen===b&&cause===c&&mode===m&&$("removed").value===a){robot="";chosen="";cause="";render();}await sync();};$("export").onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({...state,logs:historyRows()},null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="pistolbyte-demo.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};render();positionOnStartup();sync();startRealtime();if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{$("offlineStatus").textContent="Offlinefunktionen kunde inte startas.";});}
 
 let rt=null,rtRetry=null,rtBeat=null,rtTimeout=null,rtDelay=1000,rtRef=0,rtPending=null;
 const rtTopic="realtime:pb-sync";
@@ -123,6 +215,6 @@ let syncAgain=false;
 function requestSync(){if(document.hidden)return;if(syncing||busy){syncAgain=true;return;}sync();}
 
 async function pendingStatus(){const found=new Set();for(let offset=0;;offset+=100){const rows=await window.pbApi("pb_events?select=robot_id&kind=eq.BYTE&status=eq.pending&order=id.asc&limit=100&offset="+offset);for(const row of rows)found.add(row.robot_id);if(rows.length<100||found.size===robots.length)break;}return robots.map(r=>[r,found.has(r)]);}
-async function sync(){if(!state||syncing||busy||!window.pbApi)return;if(!navigator.onLine){$("status").textContent=offlineStatus;return;}syncing=true;try{$("status").textContent="Synkroniserar…";const editing=!!window.pbCanEdit?.();for(const event of editing?[...state.queue]:[]){const isSaved=rows=>Array.isArray(rows)&&rows.length===1&&rows[0]?.id===event.id;const existing=await window.pbApi("pb_events?id=eq."+encodeURIComponent(event.id)+"&select=id");if(!isSaved(existing)){if(!Array.isArray(existing)||existing.length)throw Error("Kunde inte bekräfta serverlagring");const saved=await window.pbApi("pb_events",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(event)});if(!isSaved(saved))throw Error("Kunde inte bekräfta serverlagring");}if(!await mutate(s=>{s.queue=s.queue.filter(e=>e.id!==event.id);},"")){$("status").textContent="Kunde inte uppdatera den lokala sändningskön. Tryck på Uppdatera för att försöka igen.";return;}serverConfirmed=true;showSendStatus();}const epoch=historyEpoch;const [rs,es,ps]=await Promise.all([window.pbApi("pb_robots?select=id,pistol,revision"),window.pbApi(eventQuery(editing)+"&limit="+PAGE),pendingStatus()]);if(epoch!==historyEpoch||editing!==!!window.pbCanEdit?.()){syncAgain=true;return;}pendingRobots=new Set(ps.filter(p=>p[1]).map(p=>p[0]));if(extraLogs.length)extraLogs=[...new Map([...extraLogs,...state.logs].map(l=>[l.id,l])).values()];else historyMore=es.length===PAGE;if(rs.length!==16)throw Error("Åtkomst eller robotdata saknas");const apply=s=>{s.mounted=Object.fromEntries(rs.map(r=>[r.id,r.pistol]));s.revisions=Object.fromEntries(rs.map(r=>[r.id,r.revision]));s.logs=es.map(eventLog).reverse();s.ready=true;};if(editing&&window.pbCanEdit?.()){if(!await mutate(apply,"")){$("status").textContent="Kunde inte uppdatera lokala data. Tryck på Uppdatera för att försöka igen.";return;}}else{apply(state);render();}$("status").textContent=navigator.onLine?"Synkroniserad":offlineStatus;$("lastSync").textContent="Senast: "+new Date().toLocaleTimeString("sv-SE");}catch(e){$("status").textContent=navigator.onLine?"Kunde inte synkronisera · "+e.message+". Tryck på Uppdatera för att försöka igen.":offlineStatus;}finally{syncing=false;if(syncAgain){syncAgain=false;setTimeout(requestSync,0);}}}
-window.addEventListener("pb-auth-change",()=>{if(state){const editing=!!window.pbCanEdit?.();if(lastEditing!==editing){lastEditing=editing;historyEpoch++;extraLogs=[];pendingRobots.clear();confirmedPending.clear();historyMore=true;}if(!editing){state.logs=[];state.mounted=Object.fromEntries(robots.map(r=>[r,null]));state.ready=false;}render();positionOnStartup();requestSync();}});window.addEventListener("online",()=>{if(state)renderHistory();requestSync();startRealtime();});window.addEventListener("offline",()=>{stopRealtime();if(state)renderHistory();$("status").textContent=offlineStatus;});document.addEventListener("visibilitychange",()=>{if(document.hidden)stopRealtime();else{requestSync();startRealtime();}});$("refresh").onclick=async()=>{if(!window.pbCanEdit?.())await window.pbRefreshSession?.();requestSync();};setInterval(()=>{if(!document.hidden){requestSync();startRealtime();}},900000);
+async function sync(){if(!state||syncing||busy||!window.pbApi)return;if(!navigator.onLine){$("status").textContent=offlineStatus;return;}syncing=true;try{$("status").textContent="Synkroniserar…";const editing=!!window.pbCanEdit?.();for(const event of editing?[...state.queue]:[]){const isSaved=rows=>Array.isArray(rows)&&rows.length===1&&rows[0]?.id===event.id;const existing=await window.pbApi("pb_events?id=eq."+encodeURIComponent(event.id)+"&select=id");if(!isSaved(existing)){if(!Array.isArray(existing)||existing.length)throw Error("Kunde inte bekräfta serverlagring");const saved=await window.pbApi("pb_events",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(event)});if(!isSaved(saved))throw Error("Kunde inte bekräfta serverlagring");}if(!await mutate(s=>{s.queue=s.queue.filter(e=>e.id!==event.id);},"")){$("status").textContent="Kunde inte uppdatera den lokala sändningskön. Tryck på Uppdatera för att försöka igen.";return;}serverConfirmed=true;showSendStatus();}const epoch=historyEpoch;const [rs,es,ps]=await Promise.all([window.pbApi("pb_robots?select=id,pistol,revision"),window.pbApi(eventQuery(editing)+"&limit="+PAGE),pendingStatus()]);if(epoch!==historyEpoch||editing!==!!window.pbCanEdit?.()){syncAgain=true;return;}pendingRobots=new Set(ps.filter(p=>p[1]).map(p=>p[0]));if(extraLogs.length)extraLogs=[...new Map([...extraLogs,...state.logs].map(l=>[l.id,l])).values()];else historyMore=es.length===PAGE;if(rs.length!==16)throw Error("Åtkomst eller robotdata saknas");const apply=s=>{s.mounted=Object.fromEntries(rs.map(r=>[r.id,r.pistol]));s.revisions=Object.fromEntries(rs.map(r=>[r.id,r.revision]));s.logs=es.map(eventLog).reverse();s.ready=true;};if(editing&&window.pbCanEdit?.()){if(!await mutate(apply,"")){$("status").textContent="Kunde inte uppdatera lokala data. Tryck på Uppdatera för att försöka igen.";return;}}else{apply(state);render();}$("status").textContent=navigator.onLine?"Synkroniserad":offlineStatus;$("lastSync").textContent="Senast: "+new Date().toLocaleTimeString("sv-SE");if(!document.hidden)refreshUntransferredCount();}catch(e){$("status").textContent=navigator.onLine?"Kunde inte synkronisera · "+e.message+". Tryck på Uppdatera för att försöka igen.":offlineStatus;}finally{syncing=false;if(syncAgain){syncAgain=false;setTimeout(requestSync,0);}}}
+window.addEventListener("pb-auth-change",()=>{if(state){const editing=!!window.pbCanEdit?.();if(lastEditing!==editing){lastEditing=editing;historyEpoch++;extraLogs=[];pendingRobots.clear();confirmedPending.clear();historyMore=true;filteredRows=[];searchEpoch++;searchBusy=false;searchMore=false;correctionFromPending=false;$("returnToPending").hidden=true;$("untransferredCount").textContent="";$("searchStatus").textContent="";}if(!editing){state.logs=[];state.mounted=Object.fromEntries(robots.map(r=>[r,null]));state.ready=false;}render();positionOnStartup();requestSync();if($("filter").value!=="all")searchHistory();}});window.addEventListener("online",()=>{if(state)renderHistory();requestSync();startRealtime();});window.addEventListener("offline",()=>{stopRealtime();if(state)renderHistory();$("status").textContent=offlineStatus;});document.addEventListener("visibilitychange",()=>{if(document.hidden)stopRealtime();else{requestSync();startRealtime();}});$("refresh").onclick=async()=>{if(!window.pbCanEdit?.())await window.pbRefreshSession?.();requestSync();if($("filter").value!=="all")searchHistory();};setInterval(()=>{if(!document.hidden){requestSync();startRealtime();}},900000);
 init().catch(e=>{$("status").textContent="Databasfel: "+e.message;});
