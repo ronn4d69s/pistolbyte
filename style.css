@@ -9,3 +9,8 @@
 #numbers button:disabled{background:#15171b;border-color:#30343a;color:#777e88;opacity:1}
 #numbers button.active:not(:disabled){background:#2459a5;border-color:#83b4ff;color:#fff}
 @media(max-width:420px){main{padding:12px}#entry{padding:12px}#numbers{gap:4px}}
+
+:where(button, input, select, summary):focus-visible {
+  outline: 3px solid #142f62;
+  outline-offset: 3px;
+}

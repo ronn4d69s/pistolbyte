@@ -20,6 +20,7 @@ function harness(api, editable = true) {
     window, navigator, document: { getElementById: node, addEventListener() {} },
     setInterval() {}, setTimeout, clearTimeout,
   });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "history-queries.js"), "utf8"), context);
   vm.runInContext(source, context);
   const run = code => vm.runInContext(code, context);
   run('state=seed();state.ready=true;state.operator="Dummy";state.revisions.R1PR1=3;renderHistory=()=>{};render=()=>{};requestSync=()=>{};');
@@ -49,7 +50,7 @@ test('transfer action reads back the selected record and uses an optimistic guar
     return [result];
   });
   context.fixture = row('id1');
-  await run('state.logs=[eventLog(fixture)];changeTransfer(state.logs[0])');
+  await run('transferAvailable=true;state.logs=[eventLog(fixture)];changeTransfer(state.logs[0])');
   assert.deepEqual(args, { event_id: 'id1', transfer: true, expected_transferred_at: null, operator_name: 'Dummy' });
   assert.equal(run('state.logs[0].status'), 'transferred');
   assert.equal(run('state.logs[0].transferredAt'), result.transferred_at);
@@ -94,4 +95,56 @@ test('untransferred count is obtained from the server and stays hidden for guest
   assert.deepEqual(calls, ['rpc/pb_untransferred_count']);
   assert.equal(member.node('untransferredCount').textContent, 'Ej överförda: 105');
   assert.equal(guest.node('untransferredCount').textContent, '');
+});
+
+test('outbox accepts different robots and detects the same robot within the persisted queue', () => {
+  const { run }=harness(async()=>[]);
+  run('state.queue=[{id:"alpha",robot_id:"R1PR1",after_pistol:"20"},{id:"beta",robot_id:"R2PR1",after_pistol:"21"}]');
+  assert.equal(run('queuedForRobot(state,"R1PR1").id'),'alpha');
+  assert.equal(run('queuedForRobot(state,"R2PR1").id'),'beta');
+  assert.equal(run('queuedForRobot(state,"R3PR1")'),undefined);
+  assert.equal(run('state.mounted.R1PR1'),'1');
+});
+test('new clients use old-compatible history columns until the optional clock RPC succeeds', () => {
+  const { run }=harness(async()=>[]);
+  assert.doesNotMatch(run('eventQuery(true)'),/confirmation_order/);
+  run('historyClockAvailable=true');
+  assert.match(run('eventQuery(true)'),/received_at,confirmed_at,confirmation_order/);
+  assert.doesNotMatch(run('eventQuery(false)'),/confirmation_order|operator_name/);
+});
+test('an expanded history can rebuild across a burst using keyset boundaries', async () => {
+  let calls=0;
+  const makePage=first=>Array.from({length:10},(_,n)=>row(String(first-n).padStart(2,'0')));
+  const { run, context }=harness(async query=>{
+    assert.match(query,/limit=10&or=/);
+    return makePage(++calls===1?30:20);
+  });
+  context.latest=makePage(40);
+  context.anchor=row('16');
+  const result=await run('rebuildExpandedHistory(latest,eventLog(anchor),true,20)');
+  assert.equal(calls,2);
+  assert.equal(Array.from(result.older,r=>r.id).join(','),
+    Array.from({length:20},(_,i)=>String(30-i)).join(','));
+});
+test('offline eligibility requires a previously verified, unexpired session', async () => {
+  const authSource=fs.readFileSync(path.join(__dirname,'..','auth.js'),'utf8').replace(/key="[^"]+"/,'key="dummy"');
+  const nodes=new Map(),events=new Map(),navigator={onLine:false};
+  const window={dispatchEvent(){},addEventListener:(event,callback)=>events.set(event,callback)};
+  const callback=()=>{};
+  let expiry=Math.floor(Date.now()/1000)+100, clock=Date.now();
+  const context=vm.createContext({
+    window,navigator, Event, encodeURIComponent, clearTimeout:callback,setTimeout:callback,setInterval:callback,
+    Date:{now:()=>clock},
+    document:{getElementById(id){if(!nodes.has(id))nodes.set(id,{});return nodes.get(id);}},
+    localStorage:{getItem:()=>JSON.stringify({access_token:'dummy',refresh_token:'dummy',expires_at:expiry}),setItem:callback},
+    fetch:async()=>({ok:true,json:async()=>({access_token:'dummy',refresh_token:'dummy',expires_at:expiry})}),
+  });
+  vm.runInContext(authSource,context);
+  assert.equal(window.pbCanEdit(),false);
+  navigator.onLine=true;
+  assert.equal(await window.pbRefreshSession(),true);
+  navigator.onLine=false;
+  assert.equal(window.pbCanEdit(),true);
+  clock+=150000;
+  assert.equal(window.pbCanEdit(),false);
 });

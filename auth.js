@@ -29,6 +29,9 @@ function setVerified(next,message){
 
 function save(next){
   if(!next?.access_token||!next.refresh_token)throw Error("Ofullständig session");
+  if(!Number.isFinite(next.expires_at)&&Number.isFinite(next.expires_in)){
+    next={...next,expires_at:Math.floor(Date.now()/1000)+next.expires_in};
+  }
   localStorage.setItem(storage,JSON.stringify(next));
   session=next;
 }
@@ -81,7 +84,23 @@ function refresh(){
   return pending;
 }
 
-window.pbCanEdit=()=>verified;
+function canEdit(){
+  return verified&&(navigator.onLine||
+    (Number.isFinite(session?.expires_at)&&session.expires_at*1000>Date.now()));
+}
+let offlineExpiryTimer;
+window.addEventListener("offline",()=>{
+  clearTimeout(offlineExpiryTimer);
+  if(!canEdit())return;
+  offlineExpiryTimer=setTimeout(()=>{
+    if(!navigator.onLine&&!canEdit()){
+      show("Sessionen har gått ut. Anslut till nätet för att fortsätta redigera.");
+      window.dispatchEvent(new Event("pb-offline-expired"));
+    }
+  },Math.max(0,session.expires_at*1000-Date.now()+1));
+});
+window.addEventListener("online",()=>clearTimeout(offlineExpiryTimer));
+window.pbCanEdit=canEdit;
 window.pbRefreshSession=refresh;
 window.pbApi=async(path,options={})=>{
   const generation=authGeneration;
