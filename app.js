@@ -1,5 +1,5 @@
 "use strict";
-const $=id=>document.getElementById(id), ids=Array.from({length:30},(_,i)=>String(i+1)).concat("Ny"), boxes=["A1","A2","B1","B2"], robots=boxes.flatMap(b=>[1,2,3,4].map(n=>"R"+n+b));
+const $=id=>document.getElementById(id), ids=Array.from({length:30},(_,i)=>String(i+1)).concat("Ny"), boxes=["PR1","PR2","TC1","TC2"], robots=boxes.flatMap(b=>[1,2,3,4].map(n=>"R"+n+b));
 let db,state,robot="",mode="byte",chosen="",cause="",busy=false;
 const seed=()=>({mounted:Object.fromEntries(robots.map((r,i)=>[r,ids[i]])),logs:[],operator:"Demo"});
 function open(){return new Promise((resolve,reject)=>{const q=indexedDB.open("pistolbyte-demo",1);q.onupgradeneeded=()=>q.result.createObjectStore("data");q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);});}
