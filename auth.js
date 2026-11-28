@@ -1,6 +1,7 @@
 "use strict";
 (()=> {
 const base="https://tlslvwiwmoqgecikvxhs.supabase.co", key="sb_publishable_8rqMVhbIU1WFb7urW-pmrA_QtU4iOic", storage="pb-auth-v1";
+window.pbRealtimeUrl=base.replace("https:","wss:")+"/realtime/v1/websocket?apikey="+encodeURIComponent(key)+"&vsn=1.0.0";
 const get=id=>document.getElementById(id);
 let session=null, verified=false; window.pbCanEdit=()=>verified; window.pbApi=async(path,options={})=>{if((options.method||"GET")!=="GET"&&(!verified||!session))throw Error("Logga in");const r=await fetch(base+"/rest/v1/"+path,{...options,headers:{apikey:key,...(verified&&session?{Authorization:"Bearer "+session.access_token}:{}),"Content-Type":"application/json",...options.headers}});if(!r.ok)throw Error("Databas HTTP "+r.status);return r.status===204?null:r.json();};
 try{session=JSON.parse(localStorage.getItem(storage)||"null");}catch{}
