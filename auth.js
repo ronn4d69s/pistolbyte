@@ -3,13 +3,144 @@
 const base="https://tlslvwiwmoqgecikvxhs.supabase.co", key="sb_publishable_8rqMVhbIU1WFb7urW-pmrA_QtU4iOic", storage="pb-auth-v1";
 window.pbRealtimeUrl=base.replace("https:","wss:")+"/realtime/v1/websocket?apikey="+encodeURIComponent(key)+"&vsn=1.0.0";
 const get=id=>document.getElementById(id);
-let session=null, verified=false; window.pbCanEdit=()=>verified; window.pbApi=async(path,options={})=>{if((options.method||"GET")!=="GET"&&(!verified||!session))throw Error("Logga in");const r=await fetch(base+"/rest/v1/"+path,{...options,headers:{apikey:key,...(verified&&session?{Authorization:"Bearer "+session.access_token}:{}),"Content-Type":"application/json",...options.headers}});if(!r.ok)throw Error("Databas HTTP "+r.status);return r.status===204?null:r.json();};
-try{session=JSON.parse(localStorage.getItem(storage)||"null");}catch{}
-async function request(path,body){const r=await fetch(base+"/auth/v1/"+path,{method:"POST",headers:{apikey:key,"Content-Type":"application/json"},body:JSON.stringify(body)});if(!r.ok)throw Error("Autentisering misslyckades ("+r.status+")");return r.json();}
-function save(s){session=s;localStorage.setItem(storage,JSON.stringify(s));}
-function show(message){window.dispatchEvent(new Event("pb-auth-change"));get("authStatus").textContent=message;get("logout").hidden=!session;get("login").hidden=!!session;get("password").hidden=!!session;}
-async function refresh(){if(!session)return;try{save(await request("token?grant_type=refresh_token",{refresh_token:session.refresh_token}));verified=true;show("Inloggad");}catch(e){verified=false;show("Sessionen kunde inte verifieras. "+e.message);}}
-get("login").onclick=async()=>{const p=get("password");get("login").disabled=true;try{save(await request("token?grant_type=password",{email:"editor@pistolbyte.invalid",password:p.value}));verified=true;show("Inloggad");}catch(e){show(e.message);}finally{p.value="";get("login").disabled=false;}};
-get("logout").onclick=async()=>{try{if(session)await fetch(base+"/auth/v1/logout?scope=local",{method:"POST",headers:{apikey:key,Authorization:"Bearer "+session.access_token}});}finally{verified=false;session=null;localStorage.removeItem(storage);show("Visningsläge");}};
-show(session?"Kontrollerar session…":"Visningsläge");if(session)refresh();setInterval(()=>{if(session&&navigator.onLine)refresh();},30*60*1000);
+const invalidSessionCodes=new Set([
+  "refresh_token_not_found","refresh_token_already_used","session_not_found",
+  "session_expired","user_not_found","user_banned"
+]);
+let session=null, verified=false, refreshInFlight=null, authGeneration=0;
+try{
+  const saved=JSON.parse(localStorage.getItem(storage)||"null");
+  if(saved?.refresh_token)session=saved;
+}catch{}
+
+function show(message){
+  get("authStatus").textContent=message;
+  get("logout").hidden=!session;
+  get("login").hidden=!!session;
+  get("password").hidden=!!session;
+}
+
+function setVerified(next,message){
+  const changed=verified!==next;
+  verified=next;
+  show(message);
+  if(changed)window.dispatchEvent(new Event("pb-auth-change"));
+}
+
+function save(next){
+  if(!next?.access_token||!next.refresh_token)throw Error("Ofullständig session");
+  localStorage.setItem(storage,JSON.stringify(next));
+  session=next;
+}
+
+function clearSession(){
+  session=null;
+  try{localStorage.removeItem(storage);}catch{}
+}
+
+async function request(path,body){
+  const response=await fetch(base+"/auth/v1/"+path,{
+    method:"POST",headers:{apikey:key,"Content-Type":"application/json"},
+    body:JSON.stringify(body)
+  });
+  if(!response.ok){
+    const data=await response.json().catch(()=>null);
+    const error=Error("Autentisering misslyckades ("+response.status+")");
+    error.code=data?.error_code||data?.code||data?.error;
+    throw error;
+  }
+  return response.json();
+}
+
+function refresh(){
+  if(refreshInFlight)return refreshInFlight;
+  if(!session||!navigator.onLine)return Promise.resolve(false);
+  const generation=authGeneration;
+  const refreshToken=session.refresh_token;
+  const pending=(async()=>{
+    try{
+      const next=await request("token?grant_type=refresh_token",{refresh_token:refreshToken});
+      if(generation!==authGeneration)return false;
+      save(next);
+      setVerified(true,"Inloggad");
+      return true;
+    }catch(error){
+      if(generation!==authGeneration)return false;
+      if(invalidSessionCodes.has(error.code)){
+        clearSession();
+        setVerified(false,"Sessionen har gått ut. Logga in igen.");
+      }else{
+        setVerified(false,"Sessionen kunde inte verifieras. Försöker igen när anslutningen återkommer.");
+      }
+      return false;
+    }
+  })();
+  refreshInFlight=pending;
+  const clear=()=>{if(refreshInFlight===pending)refreshInFlight=null;};
+  pending.then(clear,clear);
+  return pending;
+}
+
+window.pbCanEdit=()=>verified;
+window.pbRefreshSession=refresh;
+window.pbApi=async(path,options={})=>{
+  const generation=authGeneration;
+  const method=(options.method||"GET").toUpperCase();
+  if(refreshInFlight)await refreshInFlight;
+  if(generation!==authGeneration)throw Error("Sessionen har ändrats");
+  const usedSession=verified?session:null;
+  if(method!=="GET"&&!usedSession)throw Error("Logga in");
+  const send=token=>fetch(base+"/rest/v1/"+path,{
+    ...options,headers:{apikey:key,...(token?{Authorization:"Bearer "+token}:{}),
+      "Content-Type":"application/json",...options.headers}
+  });
+  let response=await send(usedSession?.access_token);
+  if(response.status===401&&usedSession&&generation===authGeneration){
+    const recovered=verified&&session!==usedSession||await refresh();
+    if(recovered&&generation===authGeneration&&verified&&session){
+      response=await send(session.access_token);
+      if(response.status===401&&generation===authGeneration){
+        setVerified(false,"Sessionen kunde inte verifieras. Uppdatera eller logga in igen.");
+      }
+    }
+  }
+  if(generation!==authGeneration)throw Error("Sessionen har ändrats");
+  if(!response.ok)throw Error("Databas HTTP "+response.status);
+  return response.status===204?null:response.json();
+};
+
+get("login").onclick=async()=>{
+  const password=get("password");
+  get("login").disabled=true;
+  try{
+    const next=await request("token?grant_type=password",{email:"editor@pistolbyte.invalid",password:password.value});
+    authGeneration++;
+    save(next);
+    setVerified(true,"Inloggad");
+  }catch(error){
+    show(error.message);
+  }finally{
+    password.value="";
+    get("login").disabled=false;
+  }
+};
+get("logout").onclick=async()=>{
+  const previous=session;
+  authGeneration++;
+  refreshInFlight=null;
+  clearSession();
+  setVerified(false,"Visningsläge");
+  if(previous){
+    try{
+      await fetch(base+"/auth/v1/logout?scope=local",{
+        method:"POST",headers:{apikey:key,Authorization:"Bearer "+previous.access_token}
+      });
+    }catch{}
+  }
+};
+
+show(session?"Kontrollerar session…":"Visningsläge");
+if(session)refresh();
+window.addEventListener("online",refresh);
+setInterval(refresh,30*60*1000);
 })();
