@@ -203,3 +203,20 @@ test('pending and voided searches keep separate server predicates', async () => 
  assert.match(urls[0],/status=eq.pending&is_voided=eq.false/);
  assert.match(urls[1],/is_voided=eq.true/);
 });
+
+test('event delivery retries a lost response with the existing receipt and no second POST', async () => {
+  const context=vm.createContext({window:{},encodeURIComponent});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','event-delivery.js'),'utf8'),context);
+  const {ensureEventSaved}=context.window.pbEventDelivery;
+  const event={id:'E'};
+  let saved=false, posts=0;
+  const api=async (path,options)=>{
+    if(options?.method==='POST'){posts++;saved=true;throw Error('response lost');}
+    assert.match(path,/id=eq.E/);
+    return saved?[event]:[];
+  };
+  await assert.rejects(ensureEventSaved(api,event),/response lost/);
+  await ensureEventSaved(api,event);
+  assert.equal(posts,1);
+  await assert.rejects(ensureEventSaved(async (_path,options)=>options?[{id:'wrong'}]:[],event),/bekräfta/);
+});

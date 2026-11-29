@@ -34,3 +34,12 @@ node tests/browser.cjs
 ```
 
 The database scripts belong to the private project delivery record. Apply the transfer/count and clock scripts in that order after the ST-013 confirmation functions, on an isolated dummy target. Before enabling the candidate publicly, validate compatibility against an older client and run the phone/PC checklist, including dropped responses, offline restart, different-robot queues, transfer reversal, history paging and reconnect. Keep the stable baseline and a tested rollback available.
+
+To include the previous client in the same browser run, set `PISTOLBYTE_BASELINE_DIR` to a local checkout of the verified baseline. The test also runs the candidate against responses shaped like the older database. All variants use fictional fixtures. The input timing is an automated browser interaction measurement, with shared-database acknowledgement checked separately.
+
+## Compatibility and maintenance
+
+- Keep the existing event-ID lookup available during upgrades. It confirms that a queued UUID already exists before a retry.
+- Older databases can continue to serve the basic columns. Cancellation, transfer actions and confirmation details depend on the corresponding server functions. The app hides or disables an optional action until its server function is available.
+- An older client may display a cancelled exchange as active. Preserve its event-ID lookup, but prevent it from transferring or confirming the cancelled record on the server. Pause manual transfer until the device shows **Annullerade**.
+- Cache the history-query and event-delivery scripts together with the app. For a future update, move the asset versions and the service worker cache together.
