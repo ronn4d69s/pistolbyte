@@ -220,3 +220,39 @@ test('event delivery retries a lost response with the existing receipt and no se
   assert.equal(posts,1);
   await assert.rejects(ensureEventSaved(async (_path,options)=>options?[{id:'wrong'}]:[],event),/bekräfta/);
 });
+
+test('a capability response overtaken by login does not leave the void filter hidden', async () => {
+  const requests=[];
+  const { run, node, context }=harness(async path=>{
+    if(path==="rpc/pb_void_version")return new Promise(resolve=>requests.push(resolve));
+    if(path==="rpc/pb_history_clock_version")return 1;
+    if(path.startsWith("pb_robots"))return Array.from({length:16},(_,i)=>({id:"D"+i,revision:0}));
+    if(path==="rpc/pb_untransferred_count")return 0;
+    return [];
+  });
+  node('voidedFilter').hidden=true;
+  context.noDelay=()=>{};
+  run('setTimeout=noDelay;mutate=async apply=>{apply(state);return true;};');
+  const first=run('sync()');
+  run('historyEpoch++;');
+  requests.shift()(1);
+  await first;
+  assert.equal(run('voidAvailable'),null);
+  const next=run('sync()');
+  requests.shift()(1);
+  await next;
+  assert.equal(node('voidedFilter').hidden,false);
+});
+test('a transient feature-check error can recover on the next sync', async () => {
+  let tries=0;
+  const {run,node}=harness(async path=>{
+    if(path==="rpc/pb_void_version"){if(++tries===1)throw Error("Temporary network error");return 1;}
+    if(path==="rpc/pb_history_clock_version")return 1;
+    if(path.startsWith("pb_robots"))return Array.from({length:16},(_,i)=>({id:"D"+i,revision:0}));
+    if(path==="rpc/pb_untransferred_count")return 0;
+    return [];
+  });
+  run('mutate=async apply=>{apply(state);return true;};');
+  await run('sync()');assert.equal(node('voidedFilter').hidden,true);
+  await run('sync()');assert.equal(node('voidedFilter').hidden,false);
+});

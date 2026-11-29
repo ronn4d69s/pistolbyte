@@ -287,14 +287,19 @@ function requestSync(){if(document.hidden)return;if(syncing||busy){syncAgain=tru
 
 async function pendingStatus(){const found=new Set();for(let offset=0;;offset+=100){const rows=await window.pbApi("pb_events?select=robot_id&kind=eq.BYTE&status=eq.pending&order=id.asc&limit=100&offset="+offset+(voidAvailable?"&is_voided=eq.false":""));for(const row of rows)found.add(row.robot_id);if(rows.length<100||found.size===robots.length)break;}return robots.map(r=>[r,found.has(r)]);}
 async function sync(){if(!state||syncing||busy||!window.pbApi)return;if(!navigator.onLine){$("status").textContent=offlineStatus;return;}syncing=true;try{$("status").textContent="Synkroniserar…";const editing=!!window.pbCanEdit?.();for(const event of editing?[...state.queue]:[]){await window.pbEventDelivery.ensureEventSaved(window.pbApi,event);if(!await mutate(s=>{s.queue=s.queue.filter(e=>e.id!==event.id);},"")){$("status").textContent="Kunde inte uppdatera den lokala sändningskön. Tryck på Uppdatera för att försöka igen.";return;}serverConfirmed=true;showSendStatus();}const epoch=historyEpoch,windowVersion=historyPageVersion,visible=extraLogs.length?historyRows():[];if(voidAvailable===null){
-  try{voidAvailable=await window.pbApi("rpc/pb_void_version")===1;}
-  catch{voidAvailable=false;}
-  if(epoch!==historyEpoch)return;
-  $("voidedFilter").hidden=!voidAvailable;
-}if(editing&&historyClockAvailable===null){
-  try{historyClockAvailable=await window.pbApi("rpc/pb_history_clock_version")===1;}
-  catch{historyClockAvailable=false;}
-  if(epoch!==historyEpoch)return;
+  let available=null;
+  try{available=await window.pbApi("rpc/pb_void_version")===1;}
+  catch(error){if(error.message==="Databas HTTP 404")available=false;}
+  if(epoch!==historyEpoch){syncAgain=true;return;}
+  voidAvailable=available;
+}
+$("voidedFilter").hidden=!voidAvailable;
+if(editing&&historyClockAvailable===null){
+  let available=null;
+  try{available=await window.pbApi("rpc/pb_history_clock_version")===1;}
+  catch(error){if(error.message==="Databas HTTP 404")available=false;}
+  if(epoch!==historyEpoch){syncAgain=true;return;}
+  historyClockAvailable=available;
 }const [rs,es,ps]=await Promise.all([window.pbApi("pb_robots?select=id,pistol,revision"),window.pbApi(eventQuery(editing)+"&limit="+PAGE),pendingStatus()]);if(epoch!==historyEpoch||editing!==!!window.pbCanEdit?.()){syncAgain=true;return;}pendingRobots=new Set(ps.filter(p=>p[1]).map(p=>p[0]));const rebuilt=visible.length?await rebuildExpandedHistory(es,visible.at(-1),editing,visible.length):{older:[],more:es.length===PAGE};if(epoch!==historyEpoch||editing!==!!window.pbCanEdit?.()||windowVersion!==historyPageVersion){syncAgain=true;return;}if(rs.length!==16)throw Error("Åtkomst eller robotdata saknas");const apply=s=>{s.mounted=Object.fromEntries(rs.map(r=>[r.id,r.pistol]));s.revisions=Object.fromEntries(rs.map(r=>[r.id,r.revision]));if(rebuilt)s.logs=es.map(eventLog).reverse();s.ready=true;};if(editing&&window.pbCanEdit?.()){if(!await mutate(apply,"")){$("status").textContent="Kunde inte uppdatera lokala data. Tryck på Uppdatera för att försöka igen.";return;}}else{apply(state);render();}if(rebuilt){extraLogs=rebuilt.older;historyMore=rebuilt.more;}else{$("historyStatus").textContent="Historiken har ändrats mycket. Växla filter eller öppna sidan igen för att läsa historiken från början.";}renderHistory();$("status").textContent=navigator.onLine?"Synkroniserad":offlineStatus;$("lastSync").textContent="Senast: "+new Date().toLocaleTimeString("sv-SE");if(!document.hidden)refreshUntransferredCount();}catch(e){$("status").textContent=navigator.onLine?"Kunde inte synkronisera · "+e.message+". Tryck på Uppdatera för att försöka igen.":offlineStatus;}finally{syncing=false;if(syncAgain){syncAgain=false;setTimeout(requestSync,0);}}}
 window.addEventListener("pb-auth-change",()=>{if(state){const editing=!!window.pbCanEdit?.();if(lastEditing!==editing){lastEditing=editing;historyEpoch++;extraLogs=[];pendingRobots.clear();confirmedPending.clear();voidDrafts.clear();historyMore=true;historyClockAvailable=null;transferAvailable=false;filteredRows=[];searchEpoch++;searchBusy=false;searchMore=false;correctionFromPending=false;$("returnToPending").hidden=true;$("untransferredCount").textContent="";$("searchStatus").textContent="";}if(!editing){robot="";state.logs=[];state.mounted=Object.fromEntries(robots.map(r=>[r,null]));state.ready=false;}render();positionOnStartup();requestSync();if($("filter").value!=="all")searchHistory();}});window.addEventListener("online",()=>{if(state)render();requestSync();startRealtime();});window.addEventListener("pb-offline-expired",()=>{if(state)render();});window.addEventListener("offline",()=>{stopRealtime();if(state)render();$("status").textContent=offlineStatus;});document.addEventListener("visibilitychange",()=>{if(document.hidden)stopRealtime();else{requestSync();startRealtime();}});$("refresh").onclick=async()=>{if(!window.pbCanEdit?.())await window.pbRefreshSession?.();requestSync();if($("filter").value!=="all")searchHistory();};setInterval(()=>{if(!document.hidden){requestSync();startRealtime();}},900000);
 init().catch(e=>{$("status").textContent="Databasfel: "+e.message;});
