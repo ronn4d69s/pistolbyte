@@ -179,3 +179,27 @@ test('normal exchange follows four actual app handlers before it enters the queu
   assert.equal(run('state.queue[0].after_pistol'),'20');
   assert.equal(run('state.queue[0].robot_id'),'R1PR1');
 });
+
+test('voided exchanges are read back and replaced without changing the mounted state', async () => {
+  let args;
+  const { run, node, context }=harness(async(query,opts)=>{
+    if(query==="rpc/pb_void_event"){args=JSON.parse(opts.body);return "voided";}
+    assert.match(query,/id=eq.wrong/);
+    return [{...row("wrong"),is_voided:true}];
+  });
+  context.fixture=row("wrong");
+  await run('voidAvailable=true;state.logs=[eventLog(fixture)];voidExchange(state.logs[0],"  Wrong entry  ")');
+  assert.deepEqual(args,{event_id:"wrong",operator_name:"Dummy",reason:"Wrong entry"});
+  assert.equal(run('state.logs[0].status'),"voided");
+  assert.equal(run('state.mounted.R1PR1'),"1");
+  assert.match(node("historyStatus").textContent,/annullerats/);
+});
+test('pending and voided searches keep separate server predicates', async () => {
+ const urls=[];
+ const { run, node }=harness(async query=>{urls.push(query);return [];});
+ run('voidAvailable=true');
+ node('filter').value='pending';await run('searchHistory()');
+ node('filter').value='voided';await run('searchHistory()');
+ assert.match(urls[0],/status=eq.pending&is_voided=eq.false/);
+ assert.match(urls[1],/is_voided=eq.true/);
+});
