@@ -512,5 +512,44 @@
         "definition": "PRIMARY KEY (id)"
       }
     ]
-  }
+  },
+  "functionQuery": "select p.proname, pg_get_function_identity_arguments(p.oid) as arguments, pg_get_functiondef(p.oid) as definition, p.proacl::text as acl from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.prokind='f' and (p.proname like 'pb_%' or p.oid in (select tgfoid from pg_trigger where tgrelid in ('public.pb_events'::regclass,'public.pb_members'::regclass,'public.pb_robots'::regclass,'public.pb_sync_signal'::regclass) and not tgisinternal)) order by p.proname,arguments",
+  "functions": [
+    {
+      "proname": "pb_confirm_pending_byte",
+      "arguments": "event_id uuid, expected_robot_revision bigint, resolver_name text",
+      "definition": "CREATE OR REPLACE FUNCTION public.pb_confirm_pending_byte(event_id uuid, expected_robot_revision bigint, resolver_name text)\n RETURNS text\n LANGUAGE sql\n SET search_path TO ''\nAS $function$\n  SELECT pb_internal.confirm_pending_byte(event_id, expected_robot_revision, resolver_name);\n$function$\n",
+      "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+    },
+    {
+      "proname": "pb_history_clock_version",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.pb_history_clock_version()\n RETURNS integer\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$\n  SELECT 1;\n$function$\n",
+      "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+    },
+    {
+      "proname": "pb_set_transferred",
+      "arguments": "event_id uuid, transfer boolean, expected_transferred_at timestamp with time zone, operator_name text",
+      "definition": "CREATE OR REPLACE FUNCTION public.pb_set_transferred(event_id uuid, transfer boolean, expected_transferred_at timestamp with time zone, operator_name text)\n RETURNS text\n LANGUAGE sql\n SET search_path TO ''\nAS $function$\n  SELECT pb_internal.set_transferred(event_id, transfer, expected_transferred_at, operator_name);\n$function$\n",
+      "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+    },
+    {
+      "proname": "pb_untransferred_count",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.pb_untransferred_count()\n RETURNS bigint\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$\n  SELECT count(id) FROM public.pb_events\n  WHERE kind = 'BYTE' AND status = 'confirmed' AND transferred_at IS NULL AND NOT is_voided;\n$function$\n",
+      "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+    },
+    {
+      "proname": "pb_void_event",
+      "arguments": "event_id uuid, operator_name text, reason text",
+      "definition": "CREATE OR REPLACE FUNCTION public.pb_void_event(event_id uuid, operator_name text, reason text)\n RETURNS text\n LANGUAGE sql\n SET search_path TO ''\nAS $function$ SELECT pb_internal.void_event(event_id, operator_name, reason); $function$\n",
+      "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+    },
+    {
+      "proname": "pb_void_version",
+      "arguments": "",
+      "definition": "CREATE OR REPLACE FUNCTION public.pb_void_version()\n RETURNS integer\n LANGUAGE sql\n STABLE\n SET search_path TO ''\nAS $function$ SELECT 1; $function$\n",
+      "acl": "{postgres=X/postgres,anon=X/postgres,authenticated=X/postgres}"
+    }
+  ]
 }
