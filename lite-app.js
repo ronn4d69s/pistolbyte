@@ -51,17 +51,33 @@ async function refresh(c,more=false){
  const page=window.pbLiteHistory.buildHistory(rows,actions);
  if(!more){
    const reference={};
-   for(const log of page)if(log.status!=="voided"&&!Object.hasOwn(reference,log.robot))reference[log.robot]=log.after;
+   const opts={accountId:c.id,sessionGeneration:c.g};
+   for(const booth of ["PR1","PR2","TC1","TC2"]){
+     for(let n=1;n<=4;n++){
+       const robotId="R"+n+booth;
+       let found=false;
+       for(let offset=0;!found;offset+=20){
+         const candidates=await window.pbApi("pb_lite_events?select=id,after_pistol&robot_id=eq."+robotId+"&order=occurred_at.desc,id.desc&limit=20&offset="+offset,opts);
+         for(const event of candidates){
+           const voids=await window.pbApi("pb_lite_actions?select=id&kind=eq.void&event_id=eq."+encodeURIComponent(event.id)+"&limit=1",opts);
+           if(!voids.length){reference[robotId]=event.after_pistol;found=true;break;}
+         }
+         if(candidates.length<20)break;
+       }
+     }
+   }
    for(const event of await c.store.read("queue")||[])reference[event.robot_id]=event.after_pistol;
    if(context!==c||!current(c.id,c.g))return;
    c.reference=reference;
  }
  c.history=more?[...(c.history||[]),...page.filter(x=>!(c.history||[]).some(y=>y.id===x.id))]:page;
- c.cursor=rows.at(-1)||c.cursor;
+ c.cursor=rows.at(-1)||(more?c.cursor:null);
  $("moreHistory").hidden=!hasMore;
  renderHistory(c);
  $("lastSync").textContent="Uppdaterad: "+new Date().toLocaleString("sv-SE");
- $("sendStatus").textContent=rejected?"Avvisade åtgärder: "+rejected:"Sparat i gemensam databas";
+ const pending=(await c.store.read("queue")||[]).length+(await c.store.read("actionQueue")||[]).length;
+ if(context!==c||!current(c.id,c.g))return;
+ $("sendStatus").textContent=[pending?"Väntar på överföring: "+pending:"",rejected?"Avvisade åtgärder: "+rejected:""].filter(Boolean).join(" · ")||"Sparat i gemensam databas";
  }finally{c.loading=false;if(context===c){$("moreHistory").disabled=false;render();}}
 }
 async function flushActions(c){
