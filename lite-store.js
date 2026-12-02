@@ -17,7 +17,15 @@
           tx.oncomplete=()=>ok();tx.onabort=()=>fail(tx.error);tx.onerror=()=>fail(tx.error);
           tx.objectStore("state").put(value,key);
         });}
-        resolve(Object.freeze({read,write,close:()=>db.close()}));
+        function mutate(key,update){return new Promise((ok,fail)=>{
+          const tx=db.transaction("state","readwrite"),store=tx.objectStore("state"),r=store.get(key);
+          let next, failure;
+          r.onsuccess=()=>{try{next=update(r.result);store.put(next,key);}catch(e){failure=e;tx.abort();}};
+          tx.oncomplete=()=>ok(next);
+          tx.onabort=()=>fail(failure||tx.error||Error("Transaction aborted"));
+          tx.onerror=()=>fail(tx.error);
+        });}
+        resolve(Object.freeze({read,write,mutate,close:()=>db.close()}));
       };
     });
   }
