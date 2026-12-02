@@ -30,4 +30,20 @@ create policy lite_action_read on public.pb_lite_actions for select to authentic
 create policy lite_action_insert on public.pb_lite_actions for insert to authenticated with check (user_id=(select auth.uid()) and ((select auth.uid()) is not null and coalesce((select auth.jwt())->>'is_anonymous','false') = 'false') and exists(select 1 from public.pb_lite_events e where e.id=event_id));
 create index pb_lite_events_shared_time on public.pb_lite_events(occurred_at,id);
 create index pb_lite_actions_event_time on public.pb_lite_actions(event_id,received_at,id);
+-- A void is terminal even if another client submits a stale action.
+create unique index pb_lite_one_void on public.pb_lite_actions(event_id) where kind='void';
+create function public.pb_lite_guard_action() returns trigger
+language plpgsql security invoker set search_path = '' as $
+begin
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(new.event_id::text,0));
+  if exists(select 1 from public.pb_lite_actions where event_id=new.event_id and kind='void') then
+    raise exception 'Exchange already cancelled' using errcode='23514';
+  end if;
+  new.received_at=pg_catalog.clock_timestamp();
+  return new;
+end;
+$;
+revoke all on function public.pb_lite_guard_action() from public,anon,authenticated;
+create trigger pb_lite_guard_action before insert on public.pb_lite_actions
+for each row execute function public.pb_lite_guard_action();
 commit;
