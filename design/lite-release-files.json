@@ -5,11 +5,11 @@
   "files": [
     {
       "path": "lite.html",
-      "sha": "9deff431d685e0cb957af304aa5294c043d15fef"
+      "sha": "48c62fd0b37c52c95755b9e202438e50438e9fde"
     },
     {
       "path": "style.css",
-      "sha": "2ea4eb5719dd26d1b885bd770be0b39b85e8443e"
+      "sha": "62ff0c59b2ae45691bbf940d570c3b48bf82170e"
     },
     {
       "path": "lite-manifest.json",
@@ -21,7 +21,7 @@
     },
     {
       "path": "lite-input.js",
-      "sha": "e5088e17d422a0998c8b9c8ea067ebeb19e57d7c"
+      "sha": "892ebe6a6e718035664d0c63c0e8167fe6c9de63"
     },
     {
       "path": "lite-store.js",
@@ -33,7 +33,7 @@
     },
     {
       "path": "lite-exchange.js",
-      "sha": "0de9ee0124ced248191ebd45342d37183405674d"
+      "sha": "b061f71e57cbf34c4a555605b6e05ec157607790"
     },
     {
       "path": "lite-delivery.js",
@@ -41,7 +41,7 @@
     },
     {
       "path": "lite-bootstrap.js",
-      "sha": "92836ad680a2f1a1b2a566a03e8e090add2ffae9"
+      "sha": "3d6031bef127fc690c8f7ce31a09ea63f286dcc3"
     },
     {
       "path": "lite-auth.js",
@@ -49,11 +49,11 @@
     },
     {
       "path": "lite-app.js",
-      "sha": "8d37cfc1af7fdb0cee66684137ac429e0dafb9c8"
+      "sha": "2300e1917e97232ae85def60fdb8440fdc55f689"
     },
     {
       "path": "lite-sw.js",
-      "sha": "ecbaf95fc00e7fd6335cfbfc34c26dbb069191b1"
+      "sha": "07c662550b072034d1b6a95f2c6d5a8a07aefb1f"
     },
     {
       "path": "lite-config.js",
