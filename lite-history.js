@@ -8,9 +8,9 @@
   }
   function transferRows(log){
     if(log.type!=="byte" || log.status==="voided") return [];
-    return [
-      {direction:"UT",robotCode:robotCode(log.robot),pistol:log.before,date:log.time,operator:log.operator},
-      {direction:"IN",robotCode:robotCode(log.robot),pistol:log.after,date:log.time,operator:log.operator}
+    return [      {direction:"IN",robotCode:robotCode(log.robot),pistol:log.after,date:log.time,operator:log.operator},
+
+      {direction:"UT",robotCode:robotCode(log.robot),pistol:log.before,date:log.time,operator:log.operator}
     ];
   }
   function buildHistory(events,actions){
