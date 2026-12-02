@@ -127,18 +127,23 @@ function renderHistory(c){
  }
  for(const log of c.history||[]){
    if(filter!=="all"&&filter!==log.status)continue;
-   const box=document.createElement("article"),title=document.createElement("strong");
-   title.textContent=log.robot+" · "+window.pbLiteHistory.robotCode(log.robot);
-   box.append(title);
-   const detail=document.createElement("p");
-   detail.textContent=[log.cause,log.operator,new Date(log.time).toLocaleString("sv-SE"),({untransferred:"Ej överförd",transferred:"Överförd",voided:"Annullerad"})[log.status]].join(" · ");
-   box.append(detail);
+   const box=document.createElement("article"),title=document.createElement("strong"),head=document.createElement("div"),status=document.createElement("strong");
+   box.className="history-card history-"+log.status;
+   head.className="history-head";title.textContent=log.robot;
+   status.className="history-state";status.textContent=({untransferred:"● Ej överförd",transferred:"✓ ÖVERFÖRD",voided:"Annullerad"})[log.status];
+   head.append(title,status);box.append(head);
+   const rows=document.createElement("div");rows.className="history-rows";
    for(const row of window.pbLiteHistory.transferRows(log)){
-     const p=document.createElement("p");p.textContent=[row.direction,row.robotCode,row.pistol,new Date(row.date).toLocaleDateString("sv-SE"),row.operator].join(" · ");box.append(p);
+     const line=document.createElement("div"),main=document.createElement("div"),label=document.createElement("strong"),numbers=document.createElement("strong"),detail=document.createElement("div");
+     line.className="history-line";main.className="history-main";label.className="history-direction history-"+row.direction.toLowerCase();label.textContent=row.direction;
+     numbers.textContent=row.robotCode+" · "+row.pistol;main.append(label,numbers);
+     detail.className="history-detail";detail.textContent=[new Date(row.date).toLocaleDateString("sv-SE"),...(row.direction==="UT"?[log.cause]:[]),row.operator].join(" · ");
+     line.append(main,detail);rows.append(line);
    }
+   if(log.status==="voided"){const detail=document.createElement("p");detail.textContent=[log.before+" → "+log.after,log.cause,log.operator,new Date(log.time).toLocaleString("sv-SE")].join(" · ");box.append(detail);}else box.append(rows);
    if(log.status!=="voided"){
      for(const [kind,label] of [[log.status==="transferred"?"untransfer":"transfer",log.status==="transferred"?"Ångra överföring":"Markera som överförd"],["void","Annullera"]]){
-       const button=document.createElement("button");button.type="button";button.textContent=label;
+       const button=document.createElement("button");button.type="button";button.textContent=label;button.className="history-action history-action-"+kind;
        button.disabled=busy||!current(c.id,c.g)||!window.pbCanEdit()||!!c.loading||(c.pendingActions||[]).some(a=>a.event_id===log.id);
        button.onclick=()=>changeHistory(c,log,kind);box.append(button);
      }
