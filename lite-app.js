@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 let context=null,robot="",chosen="",removed="",cause="",busy=false,epoch=0;
 const current=(id,g)=>window.pbLiteAccount()===id&&window.pbLiteSessionGeneration()===g;
 function render(){
- const c=context,editable=!!c&&current(c.id,c.g)&&window.pbCanEdit()&&!busy&&!c.loading;
+ const c=context,editable=!!c&&current(c.id,c.g)&&window.pbCanEdit()&&!busy;
  window.pbLiteInput.renderLayout({layout:$("layout"),robot,editable,choose:r=>{
  robot=r;chosen=removed=cause="";render();$("entry").scrollIntoView({behavior:"smooth"});
  }});
@@ -26,6 +26,17 @@ async function activate(){
  const queueApi=window.pbLiteQueue;
  context={id,g,store,operator,exchange:window.pbLiteExchange.createExchangeController({store,queueApi,canEdit:()=>current(id,g)&&window.pbCanEdit(),makeId:()=>crypto.randomUUID(),now:()=>new Date().toISOString()}),delivery:window.pbLiteDelivery.createDelivery({store,api:window.pbApi,queueApi,accountId:id,sessionGeneration:g,isCurrent:current})};
  render();if(operator)$("layout").scrollIntoView({block:"start"});await updatePending(context);
+}
+function scheduleSync(c){
+ if(context!==c||!current(c.id,c.g))return;
+ if(!navigator.onLine){$("sendStatus").textContent="Väntar på överföring";return;}
+ c.syncRequested=true;
+ if(c.syncTask)return;
+ c.syncTask=(async()=>{while(c.syncRequested&&context===c&&current(c.id,c.g)&&navigator.onLine){
+ if(c.loading)return;
+ c.syncRequested=false;
+ try{await refresh(c);}catch(e){if(context===c)report(e);break;}
+ }})().finally(()=>{c.syncTask=null;});
 }
 async function refresh(c,more=false){
  if(!c||c.loading)return;
@@ -61,7 +72,7 @@ async function refresh(c,more=false){
  const pending=(await c.store.read("queue")||[]).length+(await c.store.read("actionQueue")||[]).length;
  if(context!==c||!current(c.id,c.g))return;
  $("sendStatus").textContent=[pending?"Väntar på överföring: "+pending:"",rejected?"Avvisade åtgärder: "+rejected:""].filter(Boolean).join(" · ")||"Sparat i gemensam databas";
- }finally{c.loading=false;if(context===c){$("moreHistory").disabled=false;render();renderHistory(c);}}
+ }finally{c.loading=false;if(context===c){$("moreHistory").disabled=false;render();renderHistory(c);if(c.syncRequested&&!c.syncTask)scheduleSync(c);}}
 }
 async function flushActions(c){
  const opts={accountId:c.id,sessionGeneration:c.g};
@@ -140,11 +151,11 @@ $("filter").onchange=()=>{if(context)renderHistory(context);};
 function report(e){$("sendStatus").textContent=e.message;}
 $("changeOperator").onclick=()=>{$("operator").value=context?.operator||"";$("operatorEdit").hidden=false;};
 $("saveOperator").onclick=async()=>{const c=context,v=$("operator").value.trim();if(!c||!v||!current(c.id,c.g))return;try{await c.store.write("operator",v);if(context===c){c.operator=v;render();}}catch(e){report(e);}};
-$("save").onclick=async()=>{const c=context;if(!c||busy||c.loading||!current(c.id,c.g)||!window.pbCanEdit())return;busy=true;try{
- const event=await c.exchange.save({robot,before:removed,after:chosen,cause,operator:c.operator});
+$("save").onclick=async()=>{const c=context;if(!c||busy||!current(c.id,c.g)||!window.pbCanEdit())return;busy=true;try{
+ await c.exchange.save({robot,before:removed,after:chosen,cause,operator:c.operator});
  if(context!==c)return;
- robot=chosen=removed=cause="";removed="";$("saveStatus").textContent="Sparat på den här enheten";render();$("layout").scrollIntoView({block:"start"});await updatePending(c);
- if(navigator.onLine)await refresh(c);else $("sendStatus").textContent="Väntar på överföring";
+ robot=chosen=removed=cause="";$("saveStatus").textContent="Sparat på den här enheten";render();$("layout").scrollIntoView({block:"start"});await updatePending(c);
+ scheduleSync(c);
  }catch(e){if(context===c)report(e);}finally{busy=false;render();}};
 $("refresh").onclick=()=>{if(!busy)refresh(context).catch(report);};
 $("moreHistory").onclick=()=>{if(!busy)refresh(context,true).catch(report);};
