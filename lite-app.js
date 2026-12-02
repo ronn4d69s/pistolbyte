@@ -31,12 +31,11 @@ function scheduleSync(c){
  if(context!==c||!current(c.id,c.g))return;
  if(!navigator.onLine){$("sendStatus").textContent="Väntar på överföring";return;}
  c.syncRequested=true;
- if(c.syncTask)return;
+ if(c.syncTask||c.loading)return;
  c.syncTask=(async()=>{while(c.syncRequested&&context===c&&current(c.id,c.g)&&navigator.onLine){
- if(c.loading)return;
  c.syncRequested=false;
- try{await refresh(c);}catch(e){if(context===c)report(e);break;}
- }})().finally(()=>{c.syncTask=null;});
+ try{await refresh(c);}catch(e){if(context===c)report(e);c.syncRequested=false;break;}
+ }})().finally(()=>{c.syncTask=null;if(c.syncRequested&&!c.loading&&navigator.onLine)scheduleSync(c);});
 }
 async function refresh(c,more=false){
  if(!c||c.loading)return;
@@ -151,7 +150,7 @@ $("filter").onchange=()=>{if(context)renderHistory(context);};
 function report(e){$("sendStatus").textContent=e.message;}
 $("changeOperator").onclick=()=>{$("operator").value=context?.operator||"";$("operatorEdit").hidden=false;};
 $("saveOperator").onclick=async()=>{const c=context,v=$("operator").value.trim();if(!c||!v||!current(c.id,c.g))return;try{await c.store.write("operator",v);if(context===c){c.operator=v;render();}}catch(e){report(e);}};
-$("save").onclick=async()=>{const c=context;if(!c||busy||!current(c.id,c.g)||!window.pbCanEdit())return;busy=true;try{
+$("save").onclick=async()=>{const c=context;if(!c||busy||!current(c.id,c.g)||!window.pbCanEdit())return;busy=true;render();try{
  await c.exchange.save({robot,before:removed,after:chosen,cause,operator:c.operator});
  if(context!==c)return;
  robot=chosen=removed=cause="";$("saveStatus").textContent="Sparat på den här enheten";render();$("layout").scrollIntoView({block:"start"});await updatePending(c);
