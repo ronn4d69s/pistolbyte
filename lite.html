@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pistolbyte Lite – DEMO</title><link rel="stylesheet" href="style.css?v=4">
+<body><main><h1>Pistolbyte Lite</h1><p>DEMO – endast fiktiva uppgifter</p>
+<section id="auth"><label>E-post <input id="email" type="email" autocomplete="username"></label>
+<label>Lösenord <input id="password" type="password" autocomplete="current-password"></label>
+<button id="login">Logga in</button><button id="logout" hidden>Logga ut</button><p id="authStatus" role="status">Ej konfigurerad – utvecklingsversion</p></section>
+<div>Operatör: <strong id="operatorDisplay">Ej registrerad</strong> <button id="changeOperator" disabled>Ändra operatör</button></div>
+<div id="operatorEdit" hidden><label>Testnamn <input id="operator" autocomplete="off"></label><button id="saveOperator" disabled>Spara namn</button></div>
+<button id="refresh" disabled>↻ Uppdatera</button><p id="saveStatus" role="status"></p><p id="sendStatus" role="status"></p><p id="lastSync"></p>
+<p>Senast kända pistolnummer</p><div id="layout"></div>
+<section id="entry" hidden><h2 id="selected"></h2><label>Demonterad pistol <select id="removed"></select></label><h3>Monterad pistol</h3><div id="numbers"></div><h3>Orsak</h3><div id="reasons"></div><button id="save" disabled>Spara</button></section>
+<section><h2>Historik</h2><label>Filtrera historik <select id="filter" disabled><option value="all">Alla</option><option value="untransferred">Ej överförda</option><option value="transferred">Överförda</option><option value="voided">Annullerade</option></select></label><div id="history"></div><button id="moreHistory" hidden>Visa fler</button></section>
+</main></body></html>
