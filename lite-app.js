@@ -26,7 +26,7 @@ async function activate(){
  if(n!==epoch||!current(id,g)){store.close();return;}
  const queueApi=window.pbLiteQueue;
  context={id,g,store,operator,reference:{},exchange:window.pbLiteExchange.createExchangeController({store,queueApi,canEdit:()=>current(id,g)&&window.pbCanEdit(),makeId:()=>crypto.randomUUID(),now:()=>new Date().toISOString()}),delivery:window.pbLiteDelivery.createDelivery({store,api:window.pbApi,queueApi,accountId:id,sessionGeneration:g,isCurrent:current})};
- render();
+ render();await updatePending(context);
 }
 async function refresh(c,more=false){
  if(!c||c.loading)return;
@@ -76,6 +76,8 @@ async function refresh(c,more=false){
  c.history=more?[...(c.history||[]),...page.filter(x=>!(c.history||[]).some(y=>y.id===x.id))]:page;
  c.cursor=rows.at(-1)||(more?c.cursor:null);
  c.rejectedActions=rejectedActions;
+ await updatePending(c);
+ if(context!==c||!current(c.id,c.g))return;
  $("moreHistory").hidden=!hasMore;
  renderHistory(c);
  $("lastSync").textContent="Uppdaterad: "+new Date().toLocaleString("sv-SE");
@@ -117,13 +119,22 @@ async function changeHistory(c,log,kind){
  try{
    render();renderHistory(c);
    await c.store.mutate("actionQueue",q=>[...(q||[]),{id:crypto.randomUUID(),event_id:log.id,kind}]);
-   $("saveStatus").textContent="Åtgärd sparad på den här enheten";
+   $("saveStatus").textContent="Åtgärd sparad på den här enheten";await updatePending(c);
    if(navigator.onLine)await refresh(c);else $("sendStatus").textContent="Väntar på överföring";
  }catch(e){if(context===c)report(e);}finally{busy=false;render();if(context===c)renderHistory(c);}
+}
+async function updatePending(c){
+ const exchanges=await c.store.read("queue")||[];
+ const actions=await c.store.read("actionQueue")||[];
+ if(context!==c||!current(c.id,c.g))return;
+ c.pendingExchanges=exchanges;c.pendingActions=actions;
+ renderHistory(c);
 }
 function renderHistory(c){
  const target=$("history"),filter=$("filter").value;
  target.replaceChildren();
+ for(const event of c.pendingExchanges||[]){const p=document.createElement("p");p.textContent="Väntar på överföring: "+event.robot_id+" · "+event.before_pistol+" → "+event.after_pistol;target.append(p);}
+ for(const action of c.pendingActions||[]){const p=document.createElement("p");p.textContent="Väntande åtgärd: "+action.kind+" · "+action.event_id;target.append(p);}
  for(const action of c.rejectedActions||[]){
    const p=document.createElement("p");p.textContent="Avvisad åtgärd: "+action.kind+" · "+action.event_id+" · "+action.errorCode;target.append(p);
  }
@@ -157,7 +168,7 @@ $("saveOperator").onclick=async()=>{const c=context,v=$("operator").value.trim()
 $("save").onclick=async()=>{const c=context;if(!c||busy||c.loading||!current(c.id,c.g)||!window.pbCanEdit())return;busy=true;try{
  const event=await c.exchange.save({robot,before:$("removed").value,after:chosen,cause,operator:c.operator});
  if(context!==c)return;
- c.reference[event.robot_id]=event.after_pistol;robot=chosen=cause="";$("removed").value="";$("saveStatus").textContent="Sparat på den här enheten";render();
+ c.reference[event.robot_id]=event.after_pistol;robot=chosen=cause="";$("removed").value="";$("saveStatus").textContent="Sparat på den här enheten";render();await updatePending(c);
  if(navigator.onLine)await refresh(c);else $("sendStatus").textContent="Väntar på överföring";
  }catch(e){if(context===c)report(e);}finally{busy=false;render();}};
 $("refresh").onclick=()=>{if(!busy)refresh(context).catch(report);};
