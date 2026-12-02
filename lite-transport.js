@@ -10,7 +10,7 @@
       if(!/^\/rest\/v1\/pb_lite_events(?:\?|$)/.test(path))throw Error("Lite endpoint not allowed");
       const token=await getAccessToken();
       if(!token)throw Error("Login required");
-      const response=await fetchImpl(url.origin+path,{...options,headers:{"Content-Type":"application/json",apikey:publishableKey,Authorization:"Bearer "+token,...(options.headers||{})}});
+      const response=await fetchImpl(url.origin+path,{...options,redirect:"error",headers:{"Content-Type":"application/json",apikey:publishableKey,Authorization:"Bearer "+token,...(options.headers?.Prefer?{Prefer:options.headers.Prefer}:{})}});
       if(!response.ok)throw Error("Lite request failed: "+response.status);
       return response.status===204?null:response.json();
     }
