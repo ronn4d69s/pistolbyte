@@ -34,6 +34,7 @@ async function refresh(c,more=false){
  try{
  if(!c||!current(c.id,c.g))return;
  if(!more){await c.delivery.flush();await flushActions(c);}
+ const rejected=(await c.store.read("actionRejected")||[]).length;
  const cursor=more&&c.cursor;
  const suffix=cursor?"&or=(occurred_at.lt."+encodeURIComponent(cursor.occurred_at)+",and(occurred_at.eq."+encodeURIComponent(cursor.occurred_at)+",id.lt."+encodeURIComponent(cursor.id)+"))":"";
  const rows=await window.pbApi("pb_lite_events?select=*&order=occurred_at.desc,id.desc&limit=11"+suffix,{accountId:c.id,sessionGeneration:c.g});
@@ -53,23 +54,34 @@ async function refresh(c,more=false){
  $("moreHistory").hidden=!hasMore;
  renderHistory(c);
  $("lastSync").textContent="Uppdaterad: "+new Date().toLocaleString("sv-SE");
- $("sendStatus").textContent="Sparat i gemensam databas";
+ $("sendStatus").textContent=rejected?"Avvisade åtgärder: "+rejected:"Sparat i gemensam databas";
  }finally{c.loading=false;if(context===c){$("moreHistory").disabled=false;render();}}
 }
 async function flushActions(c){
  const opts={accountId:c.id,sessionGeneration:c.g};
+ let rejected=0;
  for(const action of await c.store.read("actionQueue")||[]){
    if(!current(c.id,c.g))throw Error("Sessionen har ändrats");
    const path="pb_lite_actions?select=id,event_id,kind,user_id&id=eq."+encodeURIComponent(action.id);
    let rows=await window.pbApi(path,opts);
    if(!rows.length){
-     await window.pbApi("pb_lite_actions",{...opts,method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(action)});
+     try{await window.pbApi("pb_lite_actions",{...opts,method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(action)});}catch(e){
+       if(e.code!=="23514")throw e;
+       rows=await window.pbApi(path,opts);
+       if(!rows.length){
+         if(!current(c.id,c.g))throw Error("Sessionen har ändrats");
+         await c.store.mutate("actionRejected",q=>[...(q||[]).filter(a=>a.id!==action.id),{...action,errorCode:e.code}]);
+         await c.store.mutate("actionQueue",q=>(q||[]).filter(a=>a.id!==action.id));
+         rejected++;continue;
+       }
+     }
      rows=await window.pbApi(path,opts);
    }
    if(rows.length!==1||rows[0].event_id!==action.event_id||rows[0].kind!==action.kind||rows[0].user_id!==c.id)throw Error("Åtgärden kunde inte verifieras");
    if(!current(c.id,c.g))throw Error("Sessionen har ändrats");
    await c.store.mutate("actionQueue",q=>(q||[]).filter(a=>a.id!==action.id));
  }
+ return rejected;
 }
 async function changeHistory(c,log,kind){
  if(context!==c||!current(c.id,c.g)||!window.pbCanEdit()||busy||c.loading||log.status==="voided")return;
