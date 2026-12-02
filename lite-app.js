@@ -5,7 +5,7 @@ let context=null,robot="",chosen="",cause="",busy=false,epoch=0;
 const ids=Array.from({length:30},(_,i)=>String(i+1)).concat("Ny");
 const current=(id,g)=>window.pbLiteAccount()===id&&window.pbLiteSessionGeneration()===g;
 function render(){
- const c=context,editable=!!c&&current(c.id,c.g)&&window.pbCanEdit()&&!busy;
+ const c=context,editable=!!c&&current(c.id,c.g)&&window.pbCanEdit()&&!busy&&!c.loading;
  window.pbLiteInput.renderLayout({layout:$("layout"),robot,reference:c?.reference||{},editable,choose:r=>{
  robot=r;chosen="";cause="";$("removed").value=c.reference[r]||"";render();$("entry").scrollIntoView({behavior:"smooth"});
  }});
@@ -79,7 +79,7 @@ async function changeHistory(c,log,kind){
    render();renderHistory(c);
    await c.store.mutate("actionQueue",q=>[...(q||[]),{id:crypto.randomUUID(),event_id:log.id,kind}]);
    $("saveStatus").textContent="Åtgärd sparad på den här enheten";
-   await refresh(c);
+   if(navigator.onLine)await refresh(c);else $("sendStatus").textContent="Väntar på överföring";
  }catch(e){if(context===c)report(e);}finally{busy=false;render();if(context===c)renderHistory(c);}
 }
 function renderHistory(c){
@@ -99,7 +99,7 @@ function renderHistory(c){
    if(log.status!=="voided"){
      for(const [kind,label] of [[log.status==="transferred"?"untransfer":"transfer",log.status==="transferred"?"Ångra överföring":"Markera som överförd"],["void","Annullera"]]){
        const button=document.createElement("button");button.type="button";button.textContent=label;
-       button.disabled=busy||!current(c.id,c.g)||!window.pbCanEdit()||!navigator.onLine;
+       button.disabled=busy||!current(c.id,c.g)||!window.pbCanEdit()||!!c.loading;
        button.onclick=()=>changeHistory(c,log,kind);box.append(button);
      }
    }
@@ -115,8 +115,8 @@ $("saveOperator").onclick=async()=>{const c=context,v=$("operator").value.trim()
 $("save").onclick=async()=>{const c=context;if(!c||busy)return;busy=true;try{
  const event=await c.exchange.save({robot,before:$("removed").value,after:chosen,cause,operator:c.operator});
  if(context!==c)return;
- c.reference[event.robot_id]=event.after_pistol;robot=chosen=cause="";$("saveStatus").textContent="Sparat på den här enheten";render();
- await refresh(c);
+ c.reference[event.robot_id]=event.after_pistol;robot=chosen=cause="";$("removed").value="";$("saveStatus").textContent="Sparat på den här enheten";render();
+ if(navigator.onLine)await refresh(c);else $("sendStatus").textContent="Väntar på överföring";
  }catch(e){report(e);}finally{busy=false;render();}};
 $("refresh").onclick=()=>{if(!busy)refresh(context).catch(report);};
 $("moreHistory").onclick=()=>{if(!busy)refresh(context,true).catch(report);};
