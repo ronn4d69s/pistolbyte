@@ -5,7 +5,7 @@
   "files": [
     {
       "path": "lite.html",
-      "sha": "fb00cce4a98f6841eb05d889021ddf8f5ad75c17"
+      "sha": "e2c13e2ae2f95b7d718b3eb62c128260979a8537"
     },
     {
       "path": "style.css",
@@ -53,10 +53,14 @@
     },
     {
       "path": "lite-sw.js",
-      "sha": "b957c0aca5415f1c9a80410101eadeacd96c4f38"
+      "sha": "ec91345ab5ce76be127fee4a4f03a68fe307bb3c"
+    },
+    {
+      "path": "lite-config.js",
+      "sha": "b40c45081e2cfced7ec26ff425f11f8bb1a59b0e"
     }
   ],
-  "configuration": "Not included; explicit approved project URL and publishable key required",
+  "configuration": "Explicit project URL and publishable client key included; candidate not deployed",
   "excluded": [
     "index.html",
     "app.js",
