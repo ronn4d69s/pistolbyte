@@ -5,7 +5,7 @@
   "files": [
     {
       "path": "lite.html",
-      "sha": "d94558d54fc4321e3f00a6de10c4cb5438687528"
+      "sha": "9deff431d685e0cb957af304aa5294c043d15fef"
     },
     {
       "path": "style.css",
@@ -41,7 +41,7 @@
     },
     {
       "path": "lite-bootstrap.js",
-      "sha": "0e006b80512dc0c315124dd705035ac3a2735111"
+      "sha": "92836ad680a2f1a1b2a566a03e8e090add2ffae9"
     },
     {
       "path": "lite-auth.js",
@@ -53,7 +53,7 @@
     },
     {
       "path": "lite-sw.js",
-      "sha": "3a479d263db66d76ffc9a7b46a037c7b4d4310c1"
+      "sha": "ecbaf95fc00e7fd6335cfbfc34c26dbb069191b1"
     },
     {
       "path": "lite-config.js",
