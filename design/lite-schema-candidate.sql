@@ -4,8 +4,8 @@ create table public.pb_lite_events (
  id uuid primary key,
  user_id uuid not null default auth.uid() references auth.users(id),
  robot_id text not null check (robot_id ~ '^R[1-4](PR|TC)[12]$'),
- before_pistol text not null check (before_pistol ~ '^([1-9]|[12][0-9]|30|Ny)
- after_pistol text not null check (after_pistol ~ '^([1-9]|[12][0-9]|30|Ny)
+ before_pistol text not null check (before_pistol ~ '^([1-9]|[12][0-9]|30|Ny)$'),
+ after_pistol text not null check (after_pistol ~ '^([1-9]|[12][0-9]|30|Ny)$'),
  reason text not null check (reason in ('Läck','Dropp','Nål','Stopp','Övrigt')),
  operator_name text not null check (length(trim(operator_name)) > 0),
  occurred_at timestamptz not null,
@@ -48,7 +48,7 @@ create trigger pb_lite_guard_action before insert on public.pb_lite_actions
 for each row execute function public.pb_lite_guard_action();
 commit;
 ),
- after_pistol text not null,
+ after_pistol text not null check (after_pistol ~ '^([1-9]|[12][0-9]|30|Ny)$'),
  reason text not null,
  operator_name text not null check (length(trim(operator_name)) > 0),
  occurred_at timestamptz not null,
@@ -133,7 +133,7 @@ create trigger pb_lite_guard_action before insert on public.pb_lite_actions
 for each row execute function public.pb_lite_guard_action();
 commit;
 ),
- after_pistol text not null,
+ after_pistol text not null check (after_pistol ~ '^([1-9]|[12][0-9]|30|Ny)$'),
  reason text not null,
  operator_name text not null check (length(trim(operator_name)) > 0),
  occurred_at timestamptz not null,
