@@ -132,7 +132,7 @@ window.pbApi=async(path,options={})=>{
     }
   }
   if(generation!==authGeneration)throw Error("Sessionen har ändrats");
-  if(!response.ok)throw Error("Databas HTTP "+response.status);
+  if(!response.ok){const data=await response.json().catch(()=>null);const error=Error("Databas HTTP "+response.status);error.status=response.status;error.code=data?.code;throw error;}
   const body=await response.text();
   if(generation!==authGeneration||session?.user?.id!==usedSession.user.id)throw Error("Sessionen har ändrats");
   return body.trim()?JSON.parse(body):null;
