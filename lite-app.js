@@ -12,13 +12,13 @@ function render(){
  $("entry").hidden=!robot||!c;
  $("operatorDisplay").textContent=c?.operator||"";
  $("operatorEdit").hidden=!c||!!c.operator;
- $("changeOperator").disabled=!editable;$("saveOperator").disabled=!editable;$("refresh").disabled=!editable;
+ $("changeOperator").disabled=!editable;$("saveOperator").disabled=!editable;$("refresh").disabled=!editable||!!c?.loading;
  if(robot&&c){$("selected").textContent=robot;window.pbLiteInput.renderChoices({getElement:$,chosen,cause,editable,onPistol:v=>{chosen=v;render();},onCause:v=>{cause=v;render();}});}
  $("save").disabled=!editable||!robot||!chosen||!cause||!$("removed").value||!c?.operator;
 }
 async function activate(){
  const n=++epoch,id=window.pbLiteAccount(),g=window.pbLiteSessionGeneration();
- context?.store.close();context=null;robot=chosen=cause="";render();
+ context?.store.close();context=null;robot=chosen=cause="";$("history").replaceChildren();$("moreHistory").hidden=true;$("lastSync").textContent="";render();
  if(!id)return;
  const store=await window.pbLiteStore.openLiteStore(indexedDB,id);
  if(n!==epoch||!current(id,g)){store.close();return;}
@@ -28,11 +28,17 @@ async function activate(){
  context={id,g,store,operator,reference:{},exchange:window.pbLiteExchange.createExchangeController({store,queueApi,canEdit:()=>current(id,g)&&window.pbCanEdit(),makeId:()=>crypto.randomUUID(),now:()=>new Date().toISOString()}),delivery:window.pbLiteDelivery.createDelivery({store,api:window.pbApi,queueApi,accountId:id,sessionGeneration:g,isCurrent:current})};
  render();
 }
-async function refresh(c){
+async function refresh(c,more=false){
+ if(!c||c.loading)return;
+ c.loading=true;$("moreHistory").disabled=true;$("refresh").disabled=true;
+ try{
  if(!c||!current(c.id,c.g))return;
- await c.delivery.flush();
- const rows=await window.pbApi("pb_lite_events?select=*&order=occurred_at.desc,id.desc&limit=10",{accountId:c.id,sessionGeneration:c.g});
+ if(!more)await c.delivery.flush();
+ const cursor=more&&c.cursor;
+ const suffix=cursor?"&or=(occurred_at.lt."+encodeURIComponent(cursor.occurred_at)+",and(occurred_at.eq."+encodeURIComponent(cursor.occurred_at)+",id.lt."+encodeURIComponent(cursor.id)+"))":"";
+ const rows=await window.pbApi("pb_lite_events?select=*&order=occurred_at.desc,id.desc&limit=11"+suffix,{accountId:c.id,sessionGeneration:c.g});
  if(context!==c||!current(c.id,c.g))return;
+ const hasMore=rows.length>10;rows.splice(10);
  const actions=[];
  for(const r of rows){
    for(let offset=0;;offset+=100){
@@ -41,13 +47,17 @@ async function refresh(c){
    }
  }
  if(context!==c||!current(c.id,c.g))return;
- c.history=window.pbLiteHistory.buildHistory(rows,actions);
+ const page=window.pbLiteHistory.buildHistory(rows,actions);
+ c.history=more?[...(c.history||[]),...page.filter(x=>!(c.history||[]).some(y=>y.id===x.id))]:page;
+ c.cursor=rows.at(-1)||c.cursor;
+ $("moreHistory").hidden=!hasMore;
  renderHistory(c);
  $("lastSync").textContent="Uppdaterad: "+new Date().toLocaleString("sv-SE");
  $("sendStatus").textContent="Sparat i gemensam databas";
+ }finally{c.loading=false;if(context===c){$("moreHistory").disabled=false;render();}}
 }
 async function changeHistory(c,log,kind){
- if(context!==c||!current(c.id,c.g)||!window.pbCanEdit()||busy||log.status==="voided")return;
+ if(context!==c||!current(c.id,c.g)||!window.pbCanEdit()||busy||c.loading||log.status==="voided")return;
  if(kind==="void"&&!window.confirm("Annullera bytet?"))return;
  busy=true;
  try{
@@ -96,7 +106,8 @@ $("save").onclick=async()=>{const c=context;if(!c||busy)return;busy=true;try{
  c.reference[event.robot_id]=event.after_pistol;robot=chosen=cause="";$("saveStatus").textContent="Sparat på den här enheten";render();
  await refresh(c);
  }catch(e){report(e);}finally{busy=false;render();}};
-$("refresh").onclick=()=>refresh(context).catch(report);
+$("refresh").onclick=()=>{if(!busy)refresh(context).catch(report);};
+$("moreHistory").onclick=()=>{if(!busy)refresh(context,true).catch(report);};
 window.addEventListener("pb-auth-change",()=>activate().catch(report));
 window.addEventListener("pb-offline-expired",render);
 activate().catch(report);
