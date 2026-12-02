@@ -41,9 +41,9 @@ async function refresh(c,more=false){
  if(context!==c||!current(c.id,c.g))return;
  const hasMore=rows.length>10;rows.splice(10);
  const actions=[];
- for(const r of rows){
+ if(rows.length){
    for(let offset=0;;offset+=100){
-     const page=await window.pbApi("pb_lite_actions?select=*&event_id=eq."+encodeURIComponent(r.id)+"&order=received_at.asc,id.asc&limit=100&offset="+offset,{accountId:c.id,sessionGeneration:c.g});
+     const page=await window.pbApi("pb_lite_actions?select=*&event_id=in.("+rows.map(r=>encodeURIComponent(r.id)).join(",")+")&order=received_at.asc,id.asc&limit=100&offset="+offset,{accountId:c.id,sessionGeneration:c.g});
      actions.push(...page);if(page.length<100)break;
    }
  }
@@ -58,9 +58,11 @@ async function refresh(c,more=false){
        let found=false;
        for(let offset=0;!found;offset+=20){
          const candidates=await window.pbApi("pb_lite_events?select=id,after_pistol&robot_id=eq."+robotId+"&order=occurred_at.desc,id.desc&limit=20&offset="+offset,opts);
-         for(const event of candidates){
-           const voids=await window.pbApi("pb_lite_actions?select=id&kind=eq.void&event_id=eq."+encodeURIComponent(event.id)+"&limit=1",opts);
-           if(!voids.length){reference[robotId]=event.after_pistol;found=true;break;}
+         if(candidates.length){
+           const voids=await window.pbApi("pb_lite_actions?select=event_id&kind=eq.void&event_id=in.("+candidates.map(e=>encodeURIComponent(e.id)).join(",")+")&limit=20",opts);
+           const excluded=new Set(voids.map(v=>v.event_id));
+           const event=candidates.find(e=>!excluded.has(e.id));
+           if(event){reference[robotId]=event.after_pistol;found=true;}
          }
          if(candidates.length<20)break;
        }
