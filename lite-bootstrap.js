@@ -1,5 +1,9 @@
 "use strict";
 (()=>{
+ const scope=new URL("./",location.href);
+ if(scope.pathname.endsWith("/lite/")&&location.pathname===scope.pathname+"lite.html"&&"serviceWorker" in navigator){
+   navigator.serviceWorker.register(new URL("lite-sw.js",scope),{scope:scope.pathname}).catch(()=>{console.warn("Lite offline shell unavailable");});
+ }
  const config=window.pbLiteConfig;
  if(!config?.projectUrl||!config?.publishableKey){
    document.getElementById("login").disabled=true;
