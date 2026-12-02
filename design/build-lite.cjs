@@ -6,7 +6,7 @@ const root=path.resolve(__dirname,"..");
 const manifest=JSON.parse(fs.readFileSync(path.join(__dirname,"lite-release-files.json"),"utf8"));
 const out=path.resolve(process.argv[2]||"");
 if(!process.argv[2]||path.basename(out)!=="lite"||fs.existsSync(out)||out.startsWith(root+path.sep))throw Error("Choose a new lite directory outside the repository");
-const allowed=new Set(["lite.html","style.css","lite-manifest.json","lite-history.js","lite-input.js","lite-store.js","lite-queue.js","lite-exchange.js","lite-delivery.js","lite-bootstrap.js","lite-auth.js","lite-app.js","lite-sw.js"]);
+const allowed=new Set(["lite.html","style.css","lite-manifest.json","lite-history.js","lite-input.js","lite-store.js","lite-queue.js","lite-exchange.js","lite-delivery.js","lite-config.js","lite-bootstrap.js","lite-auth.js","lite-app.js","lite-sw.js"]);
 if(manifest.files.length!==allowed.size||new Set(manifest.files.map(f=>f.path)).size!==allowed.size)throw Error("Invalid manifest");
 const files=manifest.files.map(f=>{
  if(!allowed.has(f.path))throw Error("Unexpected file: "+f.path);
@@ -17,4 +17,4 @@ const files=manifest.files.map(f=>{
 });
 fs.mkdirSync(out,{recursive:false});
 for(const [name,b] of files)fs.writeFileSync(path.join(out,name),b,{flag:"wx"});
-console.log("Unconfigured Lite candidate generated; not deployed.");
+console.log("Configured Lite candidate generated; not deployed.");
