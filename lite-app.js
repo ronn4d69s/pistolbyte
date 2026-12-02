@@ -18,7 +18,7 @@ function render(){
 }
 async function activate(){
  const n=++epoch,id=window.pbLiteAccount(),g=window.pbLiteSessionGeneration();
- context?.store.close();context=null;robot=chosen=cause="";$("history").replaceChildren();$("moreHistory").hidden=true;$("lastSync").textContent="";render();
+ context?.store.close();context=null;robot=chosen=cause="";$("history").replaceChildren();$("moreHistory").hidden=true;$("lastSync").textContent="";$("saveStatus").textContent="";$("sendStatus").textContent="";$("removed").value="";render();
  if(!id)return;
  const store=await window.pbLiteStore.openLiteStore(indexedDB,id);
  if(n!==epoch||!current(id,g)){store.close();return;}
@@ -82,7 +82,7 @@ async function refresh(c,more=false){
  const pending=(await c.store.read("queue")||[]).length+(await c.store.read("actionQueue")||[]).length;
  if(context!==c||!current(c.id,c.g))return;
  $("sendStatus").textContent=[pending?"Väntar på överföring: "+pending:"",rejected?"Avvisade åtgärder: "+rejected:""].filter(Boolean).join(" · ")||"Sparat i gemensam databas";
- }finally{c.loading=false;if(context===c){$("moreHistory").disabled=false;render();}}
+ }finally{c.loading=false;if(context===c){$("moreHistory").disabled=false;render();renderHistory(c);}}
 }
 async function flushActions(c){
  const opts={accountId:c.id,sessionGeneration:c.g};
@@ -154,12 +154,12 @@ $("removed").replaceChildren(...["",...ids].map(v=>{const o=document.createEleme
 $("removed").onchange=render;
 $("changeOperator").onclick=()=>{$("operator").value=context?.operator||"";$("operatorEdit").hidden=false;};
 $("saveOperator").onclick=async()=>{const c=context,v=$("operator").value.trim();if(!c||!v||!current(c.id,c.g))return;try{await c.store.write("operator",v);if(context===c){c.operator=v;render();}}catch(e){report(e);}};
-$("save").onclick=async()=>{const c=context;if(!c||busy)return;busy=true;try{
+$("save").onclick=async()=>{const c=context;if(!c||busy||c.loading||!current(c.id,c.g)||!window.pbCanEdit())return;busy=true;try{
  const event=await c.exchange.save({robot,before:$("removed").value,after:chosen,cause,operator:c.operator});
  if(context!==c)return;
  c.reference[event.robot_id]=event.after_pistol;robot=chosen=cause="";$("removed").value="";$("saveStatus").textContent="Sparat på den här enheten";render();
  if(navigator.onLine)await refresh(c);else $("sendStatus").textContent="Väntar på överföring";
- }catch(e){report(e);}finally{busy=false;render();}};
+ }catch(e){if(context===c)report(e);}finally{busy=false;render();}};
 $("refresh").onclick=()=>{if(!busy)refresh(context).catch(report);};
 $("moreHistory").onclick=()=>{if(!busy)refresh(context,true).catch(report);};
 window.addEventListener("pb-auth-change",()=>activate().catch(report));
