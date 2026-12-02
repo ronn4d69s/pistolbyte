@@ -1,32 +1,31 @@
 "use strict";
 (()=>{
 const $=id=>document.getElementById(id);
-let context=null,robot="",chosen="",cause="",busy=false,epoch=0;
-const ids=Array.from({length:30},(_,i)=>String(i+1)).concat("Ny");
+let context=null,robot="",chosen="",removed="",cause="",busy=false,epoch=0;
 const current=(id,g)=>window.pbLiteAccount()===id&&window.pbLiteSessionGeneration()===g;
 function render(){
  const c=context,editable=!!c&&current(c.id,c.g)&&window.pbCanEdit()&&!busy&&!c.loading;
- window.pbLiteInput.renderLayout({layout:$("layout"),robot,reference:c?.reference||{},editable,choose:r=>{
- robot=r;chosen="";cause="";$("removed").value=c.reference[r]||"";render();$("entry").scrollIntoView({behavior:"smooth"});
+ window.pbLiteInput.renderLayout({layout:$("layout"),robot,editable,choose:r=>{
+ robot=r;chosen=removed=cause="";render();$("entry").scrollIntoView({behavior:"smooth"});
  }});
  $("entry").hidden=!robot||!c;
  $("operatorDisplay").textContent=c?.operator||"";
  $("operatorEdit").hidden=!c||!!c.operator;
  $("changeOperator").disabled=!editable;$("saveOperator").disabled=!editable;$("refresh").disabled=!editable||!!c?.loading;
- if(robot&&c){$("selected").textContent=robot;window.pbLiteInput.renderChoices({getElement:$,chosen,cause,editable,onPistol:v=>{chosen=v;render();},onCause:v=>{cause=v;render();}});}
- $("save").disabled=!editable||!robot||!chosen||!cause||!$("removed").value||!c?.operator;
+ if(robot&&c){$("selected").textContent=robot;window.pbLiteInput.renderChoices({getElement:$,chosen,removed,cause,editable,onRemoved:v=>{removed=v;render();},onPistol:v=>{chosen=v;render();},onCause:v=>{cause=v;render();}});}
+ $("save").disabled=!editable||!robot||!chosen||!cause||!removed||!c?.operator;
 }
 async function activate(){
  const n=++epoch,id=window.pbLiteAccount(),g=window.pbLiteSessionGeneration();
- context?.store.close();context=null;robot=chosen=cause="";$("history").replaceChildren();$("moreHistory").hidden=true;$("lastSync").textContent="";$("saveStatus").textContent="";$("sendStatus").textContent="";$("removed").value="";render();
+ context?.store.close();context=null;robot=chosen=removed=cause="";$("history").replaceChildren();$("moreHistory").hidden=true;$("lastSync").textContent="";$("saveStatus").textContent="";$("sendStatus").textContent="";removed="";render();
  if(!id)return;
  const store=await window.pbLiteStore.openLiteStore(indexedDB,id);
  if(n!==epoch||!current(id,g)){store.close();return;}
  const operator=await store.read("operator")||"";
  if(n!==epoch||!current(id,g)){store.close();return;}
  const queueApi=window.pbLiteQueue;
- context={id,g,store,operator,reference:{},exchange:window.pbLiteExchange.createExchangeController({store,queueApi,canEdit:()=>current(id,g)&&window.pbCanEdit(),makeId:()=>crypto.randomUUID(),now:()=>new Date().toISOString()}),delivery:window.pbLiteDelivery.createDelivery({store,api:window.pbApi,queueApi,accountId:id,sessionGeneration:g,isCurrent:current})};
- render();await updatePending(context);
+ context={id,g,store,operator,exchange:window.pbLiteExchange.createExchangeController({store,queueApi,canEdit:()=>current(id,g)&&window.pbCanEdit(),makeId:()=>crypto.randomUUID(),now:()=>new Date().toISOString()}),delivery:window.pbLiteDelivery.createDelivery({store,api:window.pbApi,queueApi,accountId:id,sessionGeneration:g,isCurrent:current})};
+ render();if(operator)$("layout").scrollIntoView({block:"start"});await updatePending(context);
 }
 async function refresh(c,more=false){
  if(!c||c.loading)return;
@@ -50,29 +49,7 @@ async function refresh(c,more=false){
  }
  if(context!==c||!current(c.id,c.g))return;
  const page=window.pbLiteHistory.buildHistory(rows,actions);
- if(!more){
-   const reference={};
-   const opts={accountId:c.id,sessionGeneration:c.g};
-   for(const booth of ["PR1","PR2","TC1","TC2"]){
-     for(let n=1;n<=4;n++){
-       const robotId="R"+n+booth;
-       let found=false;
-       for(let offset=0;!found;offset+=20){
-         const candidates=await window.pbApi("pb_lite_events?select=id,after_pistol&robot_id=eq."+robotId+"&order=occurred_at.desc,id.desc&limit=20&offset="+offset,opts);
-         if(candidates.length){
-           const voids=await window.pbApi("pb_lite_actions?select=event_id&kind=eq.void&event_id=in.("+candidates.map(e=>encodeURIComponent(e.id)).join(",")+")&limit=20",opts);
-           const excluded=new Set(voids.map(v=>v.event_id));
-           const event=candidates.find(e=>!excluded.has(e.id));
-           if(event){reference[robotId]=event.after_pistol;found=true;}
-         }
-         if(candidates.length<20)break;
-       }
-     }
-   }
-   for(const event of await c.store.read("queue")||[])reference[event.robot_id]=event.after_pistol;
-   if(context!==c||!current(c.id,c.g))return;
-   c.reference=reference;
- }
+
  c.history=more?[...(c.history||[]),...page.filter(x=>!(c.history||[]).some(y=>y.id===x.id))]:page;
  c.cursor=rows.at(-1)||(more?c.cursor:null);
  c.rejectedActions=rejectedActions;
@@ -133,7 +110,7 @@ async function updatePending(c){
 function renderHistory(c){
  const target=$("history"),filter=$("filter").value;
  target.replaceChildren();
- for(const event of c.pendingExchanges||[]){const p=document.createElement("p");p.textContent="Väntar på överföring: "+event.robot_id+" · "+event.before_pistol+" → "+event.after_pistol;target.append(p);}
+ for(const event of c.pendingExchanges||[]){const p=document.createElement("p");p.textContent="Väntar på överföring: "+event.robot_id+" · "+"IN "+event.after_pistol+" · UT "+event.before_pistol;target.append(p);}
  for(const action of c.pendingActions||[]){const p=document.createElement("p");p.textContent="Väntande åtgärd: "+action.kind+" · "+action.event_id;target.append(p);}
  for(const action of c.rejectedActions||[]){
    const p=document.createElement("p");p.textContent="Avvisad åtgärd: "+action.kind+" · "+action.event_id+" · "+action.errorCode;target.append(p);
@@ -161,14 +138,12 @@ function renderHistory(c){
 }
 $("filter").onchange=()=>{if(context)renderHistory(context);};
 function report(e){$("sendStatus").textContent=e.message;}
-$("removed").replaceChildren(...["",...ids].map(v=>{const o=document.createElement("option");o.value=v;o.textContent=v||"Välj";return o;}));
-$("removed").onchange=render;
 $("changeOperator").onclick=()=>{$("operator").value=context?.operator||"";$("operatorEdit").hidden=false;};
 $("saveOperator").onclick=async()=>{const c=context,v=$("operator").value.trim();if(!c||!v||!current(c.id,c.g))return;try{await c.store.write("operator",v);if(context===c){c.operator=v;render();}}catch(e){report(e);}};
 $("save").onclick=async()=>{const c=context;if(!c||busy||c.loading||!current(c.id,c.g)||!window.pbCanEdit())return;busy=true;try{
- const event=await c.exchange.save({robot,before:$("removed").value,after:chosen,cause,operator:c.operator});
+ const event=await c.exchange.save({robot,before:removed,after:chosen,cause,operator:c.operator});
  if(context!==c)return;
- c.reference[event.robot_id]=event.after_pistol;robot=chosen=cause="";$("removed").value="";$("saveStatus").textContent="Sparat på den här enheten";render();await updatePending(c);
+ robot=chosen=removed=cause="";removed="";$("saveStatus").textContent="Sparat på den här enheten";render();$("layout").scrollIntoView({block:"start"});await updatePending(c);
  if(navigator.onLine)await refresh(c);else $("sendStatus").textContent="Väntar på överföring";
  }catch(e){if(context===c)report(e);}finally{busy=false;render();}};
 $("refresh").onclick=()=>{if(!busy)refresh(context).catch(report);};
