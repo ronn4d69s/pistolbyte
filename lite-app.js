@@ -49,6 +49,13 @@ async function refresh(c,more=false){
  }
  if(context!==c||!current(c.id,c.g))return;
  const page=window.pbLiteHistory.buildHistory(rows,actions);
+ if(!more){
+   const reference={};
+   for(const log of page)if(log.status!=="voided"&&!Object.hasOwn(reference,log.robot))reference[log.robot]=log.after;
+   for(const event of await c.store.read("queue")||[])reference[event.robot_id]=event.after_pistol;
+   if(context!==c||!current(c.id,c.g))return;
+   c.reference=reference;
+ }
  c.history=more?[...(c.history||[]),...page.filter(x=>!(c.history||[]).some(y=>y.id===x.id))]:page;
  c.cursor=rows.at(-1)||c.cursor;
  $("moreHistory").hidden=!hasMore;
