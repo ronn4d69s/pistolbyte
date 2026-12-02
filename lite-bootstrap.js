@@ -12,6 +12,6 @@
    document.getElementById("authStatus").textContent="Ej konfigurerad – utvecklingsversion";
    return;
  }
- async function load(src){await new Promise((resolve,reject)=>{const s=document.createElement("script");s.src=src+"?v=6";s.onload=resolve;s.onerror=reject;document.head.append(s);});}
+ async function load(src){await new Promise((resolve,reject)=>{const s=document.createElement("script");s.src=src+"?v=7";s.onload=resolve;s.onerror=reject;document.head.append(s);});}
  (async()=>{await load("lite-auth.js");if(typeof window.pbLiteAccount!=="function")throw Error("Auth initialization failed");await load("lite-app.js");})().catch(()=>{document.getElementById("authStatus").textContent="Startfel";});
 })();
