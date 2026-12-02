@@ -118,7 +118,7 @@ async function changeHistory(c,log,kind){
  busy=true;
  try{
    render();renderHistory(c);
-   await c.store.mutate("actionQueue",q=>[...(q||[]),{id:crypto.randomUUID(),event_id:log.id,kind}]);
+   await c.store.mutate("actionQueue",q=>{if((q||[]).some(a=>a.event_id===log.id))throw Error("En åtgärd väntar redan på överföring");return [...(q||[]),{id:crypto.randomUUID(),event_id:log.id,kind}];});
    $("saveStatus").textContent="Åtgärd sparad på den här enheten";await updatePending(c);
    if(navigator.onLine)await refresh(c);else $("sendStatus").textContent="Väntar på överföring";
  }catch(e){if(context===c)report(e);}finally{busy=false;render();if(context===c)renderHistory(c);}
@@ -152,7 +152,7 @@ function renderHistory(c){
    if(log.status!=="voided"){
      for(const [kind,label] of [[log.status==="transferred"?"untransfer":"transfer",log.status==="transferred"?"Ångra överföring":"Markera som överförd"],["void","Annullera"]]){
        const button=document.createElement("button");button.type="button";button.textContent=label;
-       button.disabled=busy||!current(c.id,c.g)||!window.pbCanEdit()||!!c.loading;
+       button.disabled=busy||!current(c.id,c.g)||!window.pbCanEdit()||!!c.loading||(c.pendingActions||[]).some(a=>a.event_id===log.id);
        button.onclick=()=>changeHistory(c,log,kind);box.append(button);
      }
    }
