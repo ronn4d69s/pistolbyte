@@ -21,7 +21,6 @@ function show(message){
   get("logout").hidden=!session;
   get("login").hidden=!!session;
   get("password").hidden=!!session;
-  get("email").hidden=!!session;
 }
 
 function setVerified(next,message){
@@ -142,7 +141,7 @@ get("login").onclick=async()=>{
   const password=get("password");
   get("login").disabled=true;
   try{
-    const next=await request("token?grant_type=password",{email:get("email").value.trim(),password:password.value});
+    const next=await request("token?grant_type=password",{email:"editor@pistolbyte.invalid",password:password.value});
     authGeneration++;
     save(next);
     setVerified(true,"Inloggad");
