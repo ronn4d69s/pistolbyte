@@ -33,7 +33,7 @@ async function refresh(c,more=false){
  c.loading=true;$("moreHistory").disabled=true;$("refresh").disabled=true;
  try{
  if(!c||!current(c.id,c.g))return;
- if(!more)await c.delivery.flush();
+ if(!more){await c.delivery.flush();await flushActions(c);}
  const cursor=more&&c.cursor;
  const suffix=cursor?"&or=(occurred_at.lt."+encodeURIComponent(cursor.occurred_at)+",and(occurred_at.eq."+encodeURIComponent(cursor.occurred_at)+",id.lt."+encodeURIComponent(cursor.id)+"))":"";
  const rows=await window.pbApi("pb_lite_events?select=*&order=occurred_at.desc,id.desc&limit=11"+suffix,{accountId:c.id,sessionGeneration:c.g});
@@ -56,17 +56,29 @@ async function refresh(c,more=false){
  $("sendStatus").textContent="Sparat i gemensam databas";
  }finally{c.loading=false;if(context===c){$("moreHistory").disabled=false;render();}}
 }
+async function flushActions(c){
+ const opts={accountId:c.id,sessionGeneration:c.g};
+ for(const action of await c.store.read("actionQueue")||[]){
+   if(!current(c.id,c.g))throw Error("Sessionen har ändrats");
+   const path="pb_lite_actions?select=id,event_id,kind,user_id&id=eq."+encodeURIComponent(action.id);
+   let rows=await window.pbApi(path,opts);
+   if(!rows.length){
+     await window.pbApi("pb_lite_actions",{...opts,method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify(action)});
+     rows=await window.pbApi(path,opts);
+   }
+   if(rows.length!==1||rows[0].event_id!==action.event_id||rows[0].kind!==action.kind||rows[0].user_id!==c.id)throw Error("Åtgärden kunde inte verifieras");
+   if(!current(c.id,c.g))throw Error("Sessionen har ändrats");
+   await c.store.mutate("actionQueue",q=>(q||[]).filter(a=>a.id!==action.id));
+ }
+}
 async function changeHistory(c,log,kind){
  if(context!==c||!current(c.id,c.g)||!window.pbCanEdit()||busy||c.loading||log.status==="voided")return;
  if(kind==="void"&&!window.confirm("Annullera bytet?"))return;
  busy=true;
  try{
    render();renderHistory(c);
-   const id=crypto.randomUUID();
-   const opts={accountId:c.id,sessionGeneration:c.g};
-   await window.pbApi("pb_lite_actions",{...opts,method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({id,event_id:log.id,kind})});
-   const rows=await window.pbApi("pb_lite_actions?select=id,event_id,kind,user_id&id=eq."+encodeURIComponent(id),opts);
-   if(rows?.length!==1||rows[0].event_id!==log.id||rows[0].kind!==kind||rows[0].user_id!==c.id)throw Error("Åtgärden kunde inte verifieras");
+   await c.store.mutate("actionQueue",q=>[...(q||[]),{id:crypto.randomUUID(),event_id:log.id,kind}]);
+   $("saveStatus").textContent="Åtgärd sparad på den här enheten";
    await refresh(c);
  }catch(e){if(context===c)report(e);}finally{busy=false;render();if(context===c)renderHistory(c);}
 }
