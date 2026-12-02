@@ -1,0 +1,68 @@
+{
+  "status": "candidate-not-deployed",
+  "destination": "lite/",
+  "entry": "lite.html",
+  "files": [
+    {
+      "path": "lite.html",
+      "sha": "fb00cce4a98f6841eb05d889021ddf8f5ad75c17"
+    },
+    {
+      "path": "style.css",
+      "sha": "2ea4eb5719dd26d1b885bd770be0b39b85e8443e"
+    },
+    {
+      "path": "lite-manifest.json",
+      "sha": "3c5ce65173bc397d08c4fcb9d908556f412ea082"
+    },
+    {
+      "path": "lite-history.js",
+      "sha": "27c379afeb917382634f6d39237b8637dd987c8e"
+    },
+    {
+      "path": "lite-input.js",
+      "sha": "e5088e17d422a0998c8b9c8ea067ebeb19e57d7c"
+    },
+    {
+      "path": "lite-store.js",
+      "sha": "6871dfb57f76ce8297a927dfc1b0fb46929b3aff"
+    },
+    {
+      "path": "lite-queue.js",
+      "sha": "74c92ba7ca9d7f6dc8e70ce9f1e44be68de4abc9"
+    },
+    {
+      "path": "lite-exchange.js",
+      "sha": "0de9ee0124ced248191ebd45342d37183405674d"
+    },
+    {
+      "path": "lite-delivery.js",
+      "sha": "bd21509ebe9516eabdc5138f6507c5d618ca80fe"
+    },
+    {
+      "path": "lite-bootstrap.js",
+      "sha": "0e006b80512dc0c315124dd705035ac3a2735111"
+    },
+    {
+      "path": "lite-auth.js",
+      "sha": "3826689607ee3aab32dadd7154ed52d71ec6573b"
+    },
+    {
+      "path": "lite-app.js",
+      "sha": "640e4e4827cdea64434782adbd2d9a9ff2dba207"
+    },
+    {
+      "path": "lite-sw.js",
+      "sha": "b957c0aca5415f1c9a80410101eadeacd96c4f38"
+    }
+  ],
+  "configuration": "Not included; explicit approved project URL and publishable key required",
+  "excluded": [
+    "index.html",
+    "app.js",
+    "auth.js",
+    "sw.js",
+    "manifest.json",
+    "lite-transport.js"
+  ]
+}
