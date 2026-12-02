@@ -1,0 +1,516 @@
+{
+  "scope": "Full schema metadata only; no row data; pre-Lite baseline",
+  "query": "with t as (select c.oid,c.relname,c.relrowsecurity,c.relforcerowsecurity,c.relacl from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname in ('pb_events','pb_members','pb_robots','pb_sync_signal')) select jsonb_build_object('tables',(select jsonb_agg(to_jsonb(t)-'oid' order by relname) from t),'columns',(select jsonb_agg(jsonb_build_object('table',table_name,'name',column_name,'type',data_type,'nullable',is_nullable,'default',column_default) order by table_name,ordinal_position) from information_schema.columns where table_schema='public' and table_name in(select relname from t)),'constraints',(select jsonb_agg(jsonb_build_object('table',t.relname,'name',c.conname,'definition',pg_get_constraintdef(c.oid)) order by t.relname,c.conname) from pg_constraint c join t on t.oid=c.conrelid),'indexes',(select jsonb_agg(to_jsonb(i) order by tablename,indexname) from pg_indexes i where schemaname='public' and tablename in(select relname from t)),'policies',(select jsonb_agg(to_jsonb(p) order by tablename,policyname) from pg_policies p where schemaname='public' and tablename in(select relname from t)),'triggers',(select jsonb_agg(jsonb_build_object('table',t.relname,'name',g.tgname,'definition',pg_get_triggerdef(g.oid)) order by t.relname,g.tgname) from pg_trigger g join t on t.oid=g.tgrelid where not g.tgisinternal)) as snapshot",
+  "snapshot": {
+    "tables": [
+      {
+        "relacl": [
+          "postgres=arwdDxtm/postgres",
+          "service_role=Dxtm/postgres",
+          "authenticated=r/postgres"
+        ],
+        "relname": "pb_events",
+        "relrowsecurity": true,
+        "relforcerowsecurity": false
+      },
+      {
+        "relacl": [
+          "postgres=arwdDxtm/postgres",
+          "service_role=Dxtm/postgres",
+          "authenticated=r/postgres"
+        ],
+        "relname": "pb_members",
+        "relrowsecurity": true,
+        "relforcerowsecurity": false
+      },
+      {
+        "relacl": [
+          "postgres=arwdDxtm/postgres",
+          "service_role=Dxtm/postgres",
+          "authenticated=r/postgres"
+        ],
+        "relname": "pb_robots",
+        "relrowsecurity": true,
+        "relforcerowsecurity": false
+      },
+      {
+        "relacl": [
+          "postgres=arwdDxtm/postgres",
+          "service_role=Dxtm/postgres",
+          "anon=r/postgres",
+          "authenticated=r/postgres"
+        ],
+        "relname": "pb_sync_signal",
+        "relrowsecurity": true,
+        "relforcerowsecurity": false
+      }
+    ],
+    "columns": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "robot_id",
+        "type": "text",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "kind",
+        "type": "text",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "operator_name",
+        "type": "text",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "occurred_at",
+        "type": "timestamp with time zone",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "received_at",
+        "type": "timestamp with time zone",
+        "table": "pb_events",
+        "default": "now()",
+        "nullable": "NO"
+      },
+      {
+        "name": "before_pistol",
+        "type": "text",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "after_pistol",
+        "type": "text",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "reason",
+        "type": "text",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "expected_revision",
+        "type": "bigint",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "status",
+        "type": "text",
+        "table": "pb_events",
+        "default": "'pending'::text",
+        "nullable": "NO"
+      },
+      {
+        "name": "conflict_reason",
+        "type": "text",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "resolved_at",
+        "type": "timestamp with time zone",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "resolved_by",
+        "type": "text",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "transferred_at",
+        "type": "timestamp with time zone",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "transferred_by",
+        "type": "text",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "confirmed_at",
+        "type": "timestamp with time zone",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "confirmation_order",
+        "type": "bigint",
+        "table": "pb_events",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "is_voided",
+        "type": "boolean",
+        "table": "pb_events",
+        "default": "false",
+        "nullable": "NO"
+      },
+      {
+        "name": "user_id",
+        "type": "uuid",
+        "table": "pb_members",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "enabled",
+        "type": "boolean",
+        "table": "pb_members",
+        "default": "true",
+        "nullable": "NO"
+      },
+      {
+        "name": "id",
+        "type": "text",
+        "table": "pb_robots",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "booth",
+        "type": "text",
+        "table": "pb_robots",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "number",
+        "type": "smallint",
+        "table": "pb_robots",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "pistol",
+        "type": "text",
+        "table": "pb_robots",
+        "default": null,
+        "nullable": "YES"
+      },
+      {
+        "name": "revision",
+        "type": "bigint",
+        "table": "pb_robots",
+        "default": "0",
+        "nullable": "NO"
+      },
+      {
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "table": "pb_robots",
+        "default": "now()",
+        "nullable": "NO"
+      },
+      {
+        "name": "id",
+        "type": "integer",
+        "table": "pb_sync_signal",
+        "default": null,
+        "nullable": "NO"
+      },
+      {
+        "name": "revision",
+        "type": "bigint",
+        "table": "pb_sync_signal",
+        "default": "0",
+        "nullable": "NO"
+      }
+    ],
+    "indexes": [
+      {
+        "indexdef": "CREATE UNIQUE INDEX pb_events_pkey ON public.pb_events USING btree (id)",
+        "indexname": "pb_events_pkey",
+        "tablename": "pb_events",
+        "schemaname": "public",
+        "tablespace": null
+      },
+      {
+        "indexdef": "CREATE INDEX pb_events_robot_time ON public.pb_events USING btree (robot_id, occurred_at DESC)",
+        "indexname": "pb_events_robot_time",
+        "tablename": "pb_events",
+        "schemaname": "public",
+        "tablespace": null
+      },
+      {
+        "indexdef": "CREATE UNIQUE INDEX pb_members_pkey ON public.pb_members USING btree (user_id)",
+        "indexname": "pb_members_pkey",
+        "tablename": "pb_members",
+        "schemaname": "public",
+        "tablespace": null
+      },
+      {
+        "indexdef": "CREATE UNIQUE INDEX pb_robots_booth_number_key ON public.pb_robots USING btree (booth, number)",
+        "indexname": "pb_robots_booth_number_key",
+        "tablename": "pb_robots",
+        "schemaname": "public",
+        "tablespace": null
+      },
+      {
+        "indexdef": "CREATE UNIQUE INDEX pb_robots_pistol_key ON public.pb_robots USING btree (pistol)",
+        "indexname": "pb_robots_pistol_key",
+        "tablename": "pb_robots",
+        "schemaname": "public",
+        "tablespace": null
+      },
+      {
+        "indexdef": "CREATE UNIQUE INDEX pb_robots_pkey ON public.pb_robots USING btree (id)",
+        "indexname": "pb_robots_pkey",
+        "tablename": "pb_robots",
+        "schemaname": "public",
+        "tablespace": null
+      },
+      {
+        "indexdef": "CREATE UNIQUE INDEX pb_sync_signal_pkey ON public.pb_sync_signal USING btree (id)",
+        "indexname": "pb_sync_signal_pkey",
+        "tablename": "pb_sync_signal",
+        "schemaname": "public",
+        "tablespace": null
+      }
+    ],
+    "policies": [
+      {
+        "cmd": "SELECT",
+        "qual": "true",
+        "roles": [
+          "anon"
+        ],
+        "tablename": "pb_events",
+        "permissive": "PERMISSIVE",
+        "policyname": "pb_dummy_anon_event_read",
+        "schemaname": "public",
+        "with_check": null
+      },
+      {
+        "cmd": "INSERT",
+        "qual": null,
+        "roles": [
+          "authenticated"
+        ],
+        "tablename": "pb_events",
+        "permissive": "PERMISSIVE",
+        "policyname": "pb_editor_insert",
+        "schemaname": "public",
+        "with_check": "((EXISTS ( SELECT 1\n   FROM pb_members m\n  WHERE ((m.user_id = ( SELECT auth.uid() AS uid)) AND m.enabled))) AND (resolved_at IS NULL) AND (resolved_by IS NULL) AND (transferred_at IS NULL) AND (transferred_by IS NULL))"
+      },
+      {
+        "cmd": "SELECT",
+        "qual": "(EXISTS ( SELECT 1\n   FROM pb_members m\n  WHERE ((m.user_id = ( SELECT auth.uid() AS uid)) AND m.enabled)))",
+        "roles": [
+          "authenticated"
+        ],
+        "tablename": "pb_events",
+        "permissive": "PERMISSIVE",
+        "policyname": "pb_event_member_read",
+        "schemaname": "public",
+        "with_check": null
+      },
+      {
+        "cmd": "SELECT",
+        "qual": "(( SELECT auth.uid() AS uid) = user_id)",
+        "roles": [
+          "authenticated"
+        ],
+        "tablename": "pb_members",
+        "permissive": "PERMISSIVE",
+        "policyname": "pb_member_self",
+        "schemaname": "public",
+        "with_check": null
+      },
+      {
+        "cmd": "SELECT",
+        "qual": "true",
+        "roles": [
+          "anon"
+        ],
+        "tablename": "pb_robots",
+        "permissive": "PERMISSIVE",
+        "policyname": "pb_dummy_anon_robot_read",
+        "schemaname": "public",
+        "with_check": null
+      },
+      {
+        "cmd": "SELECT",
+        "qual": "(EXISTS ( SELECT 1\n   FROM pb_members m\n  WHERE ((m.user_id = ( SELECT auth.uid() AS uid)) AND m.enabled)))",
+        "roles": [
+          "authenticated"
+        ],
+        "tablename": "pb_robots",
+        "permissive": "PERMISSIVE",
+        "policyname": "pb_robot_member_read",
+        "schemaname": "public",
+        "with_check": null
+      },
+      {
+        "cmd": "SELECT",
+        "qual": "true",
+        "roles": [
+          "anon",
+          "authenticated"
+        ],
+        "tablename": "pb_sync_signal",
+        "permissive": "PERMISSIVE",
+        "policyname": "pb_signal_read",
+        "schemaname": "public",
+        "with_check": null
+      }
+    ],
+    "triggers": [
+      {
+        "name": "pb_event_process",
+        "table": "pb_events",
+        "definition": "CREATE TRIGGER pb_event_process BEFORE INSERT ON public.pb_events FOR EACH ROW EXECUTE FUNCTION pb_internal.process_event()"
+      },
+      {
+        "name": "pb_event_stamp_confirmation",
+        "table": "pb_events",
+        "definition": "CREATE TRIGGER pb_event_stamp_confirmation BEFORE INSERT OR UPDATE OF status ON public.pb_events FOR EACH ROW EXECUTE FUNCTION pb_internal.stamp_event_confirmation()"
+      },
+      {
+        "name": "pb_events_sync_signal",
+        "table": "pb_events",
+        "definition": "CREATE TRIGGER pb_events_sync_signal AFTER INSERT OR DELETE OR UPDATE ON public.pb_events FOR EACH STATEMENT EXECUTE FUNCTION pb_internal.notify_sync()"
+      },
+      {
+        "name": "pb_robots_sync_signal",
+        "table": "pb_robots",
+        "definition": "CREATE TRIGGER pb_robots_sync_signal AFTER INSERT OR DELETE OR UPDATE ON public.pb_robots FOR EACH STATEMENT EXECUTE FUNCTION pb_internal.notify_sync()"
+      }
+    ],
+    "constraints": [
+      {
+        "name": "pb_events_after_pistol_check",
+        "table": "pb_events",
+        "definition": "CHECK ((after_pistol ~ '^([1-9]|[12][0-9]|30|Ny)$'::text))"
+      },
+      {
+        "name": "pb_events_before_pistol_check",
+        "table": "pb_events",
+        "definition": "CHECK ((before_pistol ~ '^([1-9]|[12][0-9]|30|Ny)$'::text))"
+      },
+      {
+        "name": "pb_events_check",
+        "table": "pb_events",
+        "definition": "CHECK (((kind = 'KORRIGERING'::text) OR ((after_pistol IS NOT NULL) AND (reason IS NOT NULL) AND (reason = ANY (ARRAY['Läck'::text, 'Dropp'::text, 'Nål'::text, 'Stopp'::text, 'Övrigt'::text])))))"
+      },
+      {
+        "name": "pb_events_check1",
+        "table": "pb_events",
+        "definition": "CHECK (((transferred_at IS NULL) OR ((kind = 'BYTE'::text) AND (status = 'confirmed'::text))))"
+      },
+      {
+        "name": "pb_events_expected_revision_check",
+        "table": "pb_events",
+        "definition": "CHECK ((expected_revision >= 0))"
+      },
+      {
+        "name": "pb_events_kind_check",
+        "table": "pb_events",
+        "definition": "CHECK ((kind = ANY (ARRAY['BYTE'::text, 'KORRIGERING'::text])))"
+      },
+      {
+        "name": "pb_events_operator_name_check",
+        "table": "pb_events",
+        "definition": "CHECK (((length(TRIM(BOTH FROM operator_name)) >= 1) AND (length(TRIM(BOTH FROM operator_name)) <= 80)))"
+      },
+      {
+        "name": "pb_events_pkey",
+        "table": "pb_events",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "pb_events_robot_id_fkey",
+        "table": "pb_events",
+        "definition": "FOREIGN KEY (robot_id) REFERENCES pb_robots(id)"
+      },
+      {
+        "name": "pb_events_status_check",
+        "table": "pb_events",
+        "definition": "CHECK ((status = ANY (ARRAY['pending'::text, 'confirmed'::text])))"
+      },
+      {
+        "name": "pb_members_pkey",
+        "table": "pb_members",
+        "definition": "PRIMARY KEY (user_id)"
+      },
+      {
+        "name": "pb_members_user_id_fkey",
+        "table": "pb_members",
+        "definition": "FOREIGN KEY (user_id) REFERENCES auth.users(id)"
+      },
+      {
+        "name": "pb_robots_booth_check",
+        "table": "pb_robots",
+        "definition": "CHECK ((booth = ANY (ARRAY['PR1'::text, 'PR2'::text, 'TC1'::text, 'TC2'::text])))"
+      },
+      {
+        "name": "pb_robots_booth_number_key",
+        "table": "pb_robots",
+        "definition": "UNIQUE (booth, number)"
+      },
+      {
+        "name": "pb_robots_number_check",
+        "table": "pb_robots",
+        "definition": "CHECK (((number >= 1) AND (number <= 4)))"
+      },
+      {
+        "name": "pb_robots_pistol_check",
+        "table": "pb_robots",
+        "definition": "CHECK ((pistol ~ '^([1-9]|[12][0-9]|30|Ny)$'::text))"
+      },
+      {
+        "name": "pb_robots_pistol_key",
+        "table": "pb_robots",
+        "definition": "UNIQUE (pistol)"
+      },
+      {
+        "name": "pb_robots_pkey",
+        "table": "pb_robots",
+        "definition": "PRIMARY KEY (id)"
+      },
+      {
+        "name": "pb_sync_signal_id_check",
+        "table": "pb_sync_signal",
+        "definition": "CHECK ((id = 1))"
+      },
+      {
+        "name": "pb_sync_signal_pkey",
+        "table": "pb_sync_signal",
+        "definition": "PRIMARY KEY (id)"
+      }
+    ]
+  }
+}
