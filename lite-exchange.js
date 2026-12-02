@@ -12,10 +12,7 @@
         return event;
       }finally{busy=false;}
     }
-    async function confirm(id){
-      await store.mutate("queue",current=>queueApi.acknowledge(current||[],[id]));
-    }
-    return Object.freeze({save,confirm});
+    return Object.freeze({save});
   }
   const api={createExchangeController};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;
