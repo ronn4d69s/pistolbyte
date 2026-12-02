@@ -32,7 +32,7 @@ function setVerified(next,message){
 }
 
 function save(next){
-  if(!next?.access_token||!next.refresh_token)throw Error("Ofullständig session");
+  if(!next?.access_token||!next.refresh_token||!next.user?.id)throw Error("Ofullständig session");
   if(!Number.isFinite(next.expires_at)&&Number.isFinite(next.expires_in)){
     next={...next,expires_at:Math.floor(Date.now()/1000)+next.expires_in};
   }
@@ -106,6 +106,8 @@ window.addEventListener("offline",()=>{
 window.addEventListener("online",()=>clearTimeout(offlineExpiryTimer));
 window.pbCanEdit=canEdit;
 window.pbRefreshSession=refresh;
+window.pbLiteAccount=()=>verified?session?.user?.id||null:null;
+window.pbLiteSessionGeneration=()=>authGeneration;
 window.pbApi=async(path,options={})=>{
   if(!/^pb_lite_(events|actions)(?:\?|$)/.test(path))throw Error("Lite endpoint not allowed");
   const generation=authGeneration;
@@ -113,15 +115,16 @@ window.pbApi=async(path,options={})=>{
   if(refreshInFlight)await refreshInFlight;
   if(generation!==authGeneration)throw Error("Sessionen har ändrats");
   const usedSession=verified?session:null;
+  if(options.accountId!==usedSession?.user?.id||options.sessionGeneration!==generation)throw Error("Sessionen har ändrats");
   if(!usedSession)throw Error("Logga in");
   const send=token=>fetch(base+"/rest/v1/"+path,{
-    ...options,redirect:"error",headers:{apikey:key,Authorization:"Bearer "+token,
+    method,body:options.body,redirect:"error",headers:{apikey:key,Authorization:"Bearer "+token,
       "Content-Type":"application/json",...(options.headers?.Prefer?{Prefer:options.headers.Prefer}:{})}
   });
   let response=await send(usedSession?.access_token);
   if(response.status===401&&usedSession&&generation===authGeneration){
     const recovered=verified&&session!==usedSession||await refresh();
-    if(recovered&&generation===authGeneration&&verified&&session){
+    if(recovered&&generation===authGeneration&&verified&&session?.user?.id===usedSession.user.id){
       response=await send(session.access_token);
       if(response.status===401&&generation===authGeneration){
         setVerified(false,"Sessionen kunde inte verifieras. Uppdatera eller logga in igen.");
