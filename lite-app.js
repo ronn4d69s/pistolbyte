@@ -34,7 +34,8 @@ async function refresh(c,more=false){
  try{
  if(!c||!current(c.id,c.g))return;
  if(!more){await c.delivery.flush();await flushActions(c);}
- const rejected=(await c.store.read("actionRejected")||[]).length;
+ const rejectedActions=await c.store.read("actionRejected")||[];
+ const rejected=rejectedActions.length;
  const cursor=more&&c.cursor;
  const suffix=cursor?"&or=(occurred_at.lt."+encodeURIComponent(cursor.occurred_at)+",and(occurred_at.eq."+encodeURIComponent(cursor.occurred_at)+",id.lt."+encodeURIComponent(cursor.id)+"))":"";
  const rows=await window.pbApi("pb_lite_events?select=*&order=occurred_at.desc,id.desc&limit=11"+suffix,{accountId:c.id,sessionGeneration:c.g});
@@ -74,6 +75,7 @@ async function refresh(c,more=false){
  }
  c.history=more?[...(c.history||[]),...page.filter(x=>!(c.history||[]).some(y=>y.id===x.id))]:page;
  c.cursor=rows.at(-1)||(more?c.cursor:null);
+ c.rejectedActions=rejectedActions;
  $("moreHistory").hidden=!hasMore;
  renderHistory(c);
  $("lastSync").textContent="Uppdaterad: "+new Date().toLocaleString("sv-SE");
@@ -122,6 +124,9 @@ async function changeHistory(c,log,kind){
 function renderHistory(c){
  const target=$("history"),filter=$("filter").value;
  target.replaceChildren();
+ for(const action of c.rejectedActions||[]){
+   const p=document.createElement("p");p.textContent="Avvisad åtgärd: "+action.kind+" · "+action.event_id+" · "+action.errorCode;target.append(p);
+ }
  for(const log of c.history||[]){
    if(filter!=="all"&&filter!==log.status)continue;
    const box=document.createElement("article"),title=document.createElement("strong");
