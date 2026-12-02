@@ -33,11 +33,37 @@ async function refresh(c){
  await c.delivery.flush();
  const rows=await window.pbApi("pb_lite_events?select=*&order=occurred_at.desc,id.desc&limit=10",{accountId:c.id,sessionGeneration:c.g});
  if(context!==c||!current(c.id,c.g))return;
- $("history").replaceChildren();
- for(const r of rows){const p=document.createElement("p");p.textContent=[r.robot_id,r.before_pistol+" → "+r.after_pistol,r.reason,r.operator_name,r.occurred_at].join(" · ");$("history").append(p);}
+ const actions=[];
+ for(const r of rows){
+   for(let offset=0;;offset+=100){
+     const page=await window.pbApi("pb_lite_actions?select=*&event_id=eq."+encodeURIComponent(r.id)+"&order=received_at.asc,id.asc&limit=100&offset="+offset,{accountId:c.id,sessionGeneration:c.g});
+     actions.push(...page);if(page.length<100)break;
+   }
+ }
+ if(context!==c||!current(c.id,c.g))return;
+ c.history=window.pbLiteHistory.buildHistory(rows,actions);
+ renderHistory(c);
  $("lastSync").textContent="Uppdaterad: "+new Date().toLocaleString("sv-SE");
  $("sendStatus").textContent="Sparat i gemensam databas";
 }
+function renderHistory(c){
+ const target=$("history"),filter=$("filter").value;
+ target.replaceChildren();
+ for(const log of c.history||[]){
+   if(filter!=="all"&&filter!==log.status)continue;
+   const box=document.createElement("article"),title=document.createElement("strong");
+   title.textContent=log.robot+" · "+window.pbLiteHistory.robotCode(log.robot);
+   box.append(title);
+   const detail=document.createElement("p");
+   detail.textContent=[log.cause,log.operator,new Date(log.time).toLocaleString("sv-SE"),({untransferred:"Ej överförd",transferred:"Överförd",voided:"Annullerad"})[log.status]].join(" · ");
+   box.append(detail);
+   for(const row of window.pbLiteHistory.transferRows(log)){
+     const p=document.createElement("p");p.textContent=[row.direction,row.robotCode,row.pistol,new Date(row.date).toLocaleDateString("sv-SE"),row.operator].join(" · ");box.append(p);
+   }
+   target.append(box);
+ }
+}
+$("filter").onchange=()=>{if(context)renderHistory(context);};
 function report(e){$("sendStatus").textContent=e.message;}
 $("removed").replaceChildren(...["",...ids].map(v=>{const o=document.createElement("option");o.value=v;o.textContent=v||"Välj";return o;}));
 $("removed").onchange=render;
