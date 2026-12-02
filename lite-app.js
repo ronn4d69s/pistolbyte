@@ -46,6 +46,20 @@ async function refresh(c){
  $("lastSync").textContent="Uppdaterad: "+new Date().toLocaleString("sv-SE");
  $("sendStatus").textContent="Sparat i gemensam databas";
 }
+async function changeHistory(c,log,kind){
+ if(context!==c||!current(c.id,c.g)||!window.pbCanEdit()||busy||log.status==="voided")return;
+ if(kind==="void"&&!window.confirm("Annullera bytet?"))return;
+ busy=true;
+ try{
+   render();renderHistory(c);
+   const id=crypto.randomUUID();
+   const opts={accountId:c.id,sessionGeneration:c.g};
+   await window.pbApi("pb_lite_actions",{...opts,method:"POST",headers:{Prefer:"return=minimal"},body:JSON.stringify({id,event_id:log.id,kind})});
+   const rows=await window.pbApi("pb_lite_actions?select=id,event_id,kind,user_id&id=eq."+encodeURIComponent(id),opts);
+   if(rows?.length!==1||rows[0].event_id!==log.id||rows[0].kind!==kind||rows[0].user_id!==c.id)throw Error("Åtgärden kunde inte verifieras");
+   await refresh(c);
+ }catch(e){if(context===c)report(e);}finally{busy=false;render();if(context===c)renderHistory(c);}
+}
 function renderHistory(c){
  const target=$("history"),filter=$("filter").value;
  target.replaceChildren();
@@ -59,6 +73,13 @@ function renderHistory(c){
    box.append(detail);
    for(const row of window.pbLiteHistory.transferRows(log)){
      const p=document.createElement("p");p.textContent=[row.direction,row.robotCode,row.pistol,new Date(row.date).toLocaleDateString("sv-SE"),row.operator].join(" · ");box.append(p);
+   }
+   if(log.status!=="voided"){
+     for(const [kind,label] of [[log.status==="transferred"?"untransfer":"transfer",log.status==="transferred"?"Ångra överföring":"Markera som överförd"],["void","Annullera"]]){
+       const button=document.createElement("button");button.type="button";button.textContent=label;
+       button.disabled=busy||!current(c.id,c.g)||!window.pbCanEdit()||!navigator.onLine;
+       button.onclick=()=>changeHistory(c,log,kind);box.append(button);
+     }
    }
    target.append(box);
  }
