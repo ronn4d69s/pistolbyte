@@ -1,8 +1,8 @@
 "use strict";
 if(!new URL(self.registration.scope).pathname.endsWith("/lite/"))throw Error("Dedicated Lite scope required");
-const CACHE="pistolbyte-lite-shell-v6";
+const CACHE="pistolbyte-lite-shell-v7";
 const entry=new URL("lite.html",self.registration.scope).href;
-const paths=["lite.html","style.css?v=6","lite-manifest.json",...["history","input","store","queue","exchange","delivery","config","bootstrap","auth","app"].map(n=>"lite-"+n+".js?v=6")];
+const paths=["lite.html","style.css?v=7","lite-manifest.json",...["history","input","store","queue","exchange","delivery","config","bootstrap","auth","app"].map(n=>"lite-"+n+".js?v=7")];
 const allowed=new Set(paths.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener("install",e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll([...allowed].map(u=>new Request(u,{cache:"reload"})));await self.skipWaiting();})()));
 self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));
