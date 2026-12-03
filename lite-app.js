@@ -25,7 +25,20 @@ async function activate(){
  if(n!==epoch||!current(id,g)){store.close();return;}
  const queueApi=window.pbLiteQueue;
  context={id,g,store,operator,exchange:window.pbLiteExchange.createExchangeController({store,queueApi,canEdit:()=>current(id,g)&&window.pbCanEdit(),makeId:()=>crypto.randomUUID(),now:()=>new Date().toISOString()}),delivery:window.pbLiteDelivery.createDelivery({store,api:window.pbApi,queueApi,accountId:id,sessionGeneration:g,isCurrent:current})};
- render();if(operator)$("layout").scrollIntoView({block:"start"});await updatePending(context);
+ const c=context;
+ render();if(operator)$("layout").scrollIntoView({block:"start"});
+ try{
+ const cached=await store.read("historySnapshot");
+ if(context!==c||!current(id,g))return;
+ if(cached&&Array.isArray(cached.history)){
+ c.history=cached.history;c.rejectedActions=cached.rejectedActions||[];
+ $("lastSync").textContent="Senast hämtad: "+new Date(cached.time).toLocaleString("sv-SE")+" (lokal historik)";
+ }
+ }catch(e){if(context===c)report(e);}
+ if(context!==c||!current(id,g))return;
+ await updatePending(c);
+ if(context===c&&current(id,g)&&navigator.onLine)scheduleSync(c);
+ else if(context===c)$("sendStatus").textContent="Offline – lokal historik";
 }
 function scheduleSync(c){
  if(context!==c||!current(c.id,c.g))return;
@@ -39,10 +52,10 @@ function scheduleSync(c){
 }
 async function refresh(c,more=false){
  if(!c||c.loading)return;
- c.loading=true;$("moreHistory").disabled=true;$("refresh").disabled=true;
+ c.loading=true;c.syncWarning="";$("moreHistory").disabled=true;$("refresh").disabled=true;
  try{
  if(!c||!current(c.id,c.g))return;
- if(!more){await c.delivery.flush();await flushActions(c);}
+ if(!more){try{await c.delivery.flush();await flushActions(c);}catch(e){if(context!==c||!current(c.id,c.g))return;report(e);c.syncWarning=e.message;}}
  const rejectedActions=await c.store.read("actionRejected")||[];
  const rejected=rejectedActions.length;
  const cursor=more&&c.cursor;
@@ -67,10 +80,13 @@ async function refresh(c,more=false){
  if(context!==c||!current(c.id,c.g))return;
  $("moreHistory").hidden=!hasMore;
  renderHistory(c);
- $("lastSync").textContent="Uppdaterad: "+new Date().toLocaleString("sv-SE");
+ const time=new Date().toISOString();
+ $("lastSync").textContent="Uppdaterad: "+new Date(time).toLocaleString("sv-SE");
+ if(!more){try{await c.store.write("historySnapshot",{history:c.history,rejectedActions,time});}catch(e){if(context===c)console.warn("History cache unavailable",e);}}
+ if(context!==c||!current(c.id,c.g))return;
  const pending=(await c.store.read("queue")||[]).length+(await c.store.read("actionQueue")||[]).length;
  if(context!==c||!current(c.id,c.g))return;
- $("sendStatus").textContent=[pending?"Väntar på överföring: "+pending:"",rejected?"Avvisade åtgärder: "+rejected:""].filter(Boolean).join(" · ")||"Sparat i gemensam databas";
+ $("sendStatus").textContent=[c.syncWarning,pending?"Väntar på överföring: "+pending:"",rejected?"Avvisade åtgärder: "+rejected:""].filter(Boolean).join(" · ")||"Sparat i gemensam databas";
  }finally{c.loading=false;if(context===c){$("moreHistory").disabled=false;render();renderHistory(c);if(c.syncRequested&&!c.syncTask)scheduleSync(c);}}
 }
 async function flushActions(c){
